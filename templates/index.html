@@ -486,7 +486,7 @@
         background: rgba(0, 242, 254, 0.05);
       }
 
-      /* 3-SECONDS CYBER LOADING OVERLAY SCREEN */
+      /* LIVE RECONNAISSANCE PROGRESS OVERLAY */
       .cyber-loading-overlay {
         position: fixed;
         top: 0;
@@ -658,7 +658,7 @@
         transition: width 0.1s linear;
       }
 
-      /* Live Cyber Status Feed during 3s scan */
+      /* Live Status Feed during scan */
       .loading-status-log {
         width: 100%;
         background: rgba(0, 0, 0, 0.5);
@@ -1440,7 +1440,7 @@
           </div>
           <div class="telemetry-item">
             <span class="telemetry-label">AI Threat Classifier</span>
-            <span class="telemetry-val" style="color: var(--cyan);">ONLINE [RF-v1]</span>
+            <span class="telemetry-val" style="color: var(--cyan);">ONLINE [EMBER2024 + RF]</span>
           </div>
           <div class="telemetry-item">
             <span class="telemetry-label">SOC Clock</span>
@@ -1449,11 +1449,15 @@
         </div>
 
         <div class="header-controls">
-          <div class="https-padlock-badge" id="httpsPadlockBadge" title="TLS 1.3 Encryption Active & Strict Transport Security Verified">
-            <span class="padlock-icon">🔒</span>
+          <div
+            class="https-padlock-badge"
+            id="httpsPadlockBadge"
+            title="{{ 'HTTPS Encryption Active' if is_https else 'Local HTTP Session (TLS active behind HTTPS proxy)' }}"
+          >
+            <span class="padlock-icon" id="padlockIcon">{{ '🔒' if is_https else '🔓' }}</span>
             <div class="padlock-info">
-              <span class="padlock-status">HTTPS SECURED</span>
-              <span class="padlock-cipher">TLS 1.3 // HSTS</span>
+              <span class="padlock-status" id="padlockStatus">{{ 'HTTPS SECURED' if is_https else 'LOCAL HTTP' }}</span>
+              <span class="padlock-cipher" id="padlockCipher">{{ 'TLS // HSTS' if is_https else 'DEV TRANSPORT' }}</span>
             </div>
           </div>
           <button class="btn-tactical" id="soundToggleBtn" title="Toggle Tactical Audio Feedback">
@@ -1469,8 +1473,8 @@
           <span class="tab-badge">ORIGIN & PERMS</span>
         </button>
         <button class="tab-btn" data-tab="tab-file">
-          <span>⚡ Binary Detonation VM</span>
-          <span class="tab-badge">VIRTUALBOX + AI</span>
+          <span>{% if static_only_analysis %}⚡ Static File Analysis{% else %}⚡ Binary Detonation VM{% endif %}</span>
+          <span class="tab-badge">{% if static_only_analysis %}EMBER + RF{% else %}VIRTUALBOX + AI{% endif %}</span>
         </button>
         <button class="tab-btn" data-tab="tab-terminal">
           <span>💻 Live SOC Console</span>
@@ -1530,7 +1534,7 @@
           </div>
         </div>
 
-        <!-- URL Intelligence Dossier Output (Populated after 3s scan) -->
+        <!-- URL Intelligence Dossier Output -->
         <div class="dossier-container" id="dossierContainer">
           <!-- Hero Banner with Score and Actions -->
           <div class="dossier-hero">
@@ -1720,7 +1724,7 @@
                   </div>
                   <div class="telemetry-row">
                     <span class="telemetry-key">External Links</span>
-                    <span class="telemetry-value" id="domLinks">1 links</span>
+                    <span class="telemetry-value" id="domLinks">0 links</span>
                   </div>
                 </div>
               </div>
@@ -1729,7 +1733,7 @@
         </div>
       </section>
 
-      <!-- TAB 2: BINARY DETONATION VM SANDBOX -->
+      <!-- TAB 2: ARTIFACT ANALYSIS -->
       <section class="tab-content" id="tab-file">
         <div class="file-deposit-card">
           <div class="scanner-title-area">
@@ -1738,10 +1742,14 @@
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="var(--cyan)">
                   <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
                 </svg>
-                VirtualBox Isolated Detonation Chamber
+                {% if static_only_analysis %}Static File Analysis &amp; AI Classifier{% else %}VirtualBox Isolated Detonation Chamber{% endif %}
               </h2>
               <p class="scanner-desc">
-                Upload executable payloads, batch files, or suspicious artifacts into the hardware-isolated Windows 10 VM sandbox. Behavioral logs are extracted and classified using Random Forest Machine Learning.
+                {% if static_only_analysis %}
+                Upload suspicious artifacts for static analysis. PE binaries are classified with the EMBER2024 Win64 LightGBM model and Random Forest features. This cloud service does not execute files in a VirtualBox VM.
+                {% else %}
+                Upload executable payloads, batch files, or suspicious artifacts for analysis. When a Windows 10 VirtualBox sandbox is configured, files are also dynamically analyzed alongside the EMBER2024 Win64 LightGBM model.
+                {% endif %}
               </p>
             </div>
           </div>
@@ -1763,7 +1771,7 @@
                   <div style="font-size: 0.75rem; color: var(--text-muted);" id="stagedFileSize">0 KB</div>
                 </div>
                 <button type="submit" id="detonateBtn" class="btn-cyber-primary">
-                  ⚡ DETONATE IN VIRTUALBOX
+                  {% if static_only_analysis %}⚡ RUN STATIC ANALYSIS{% else %}⚡ DETONATE IN VIRTUALBOX{% endif %}
                 </button>
               </div>
             </div>
@@ -1775,11 +1783,11 @@
             <!-- Hero Dossier Header -->
             <div class="dossier-hero" style="margin-bottom: 20px;">
               <div class="dossier-meta-title">
-                <span class="dossier-target-tag">DETONATED ARTIFACT BEHAVIORAL DOSSIER</span>
+                <span class="dossier-target-tag">{% if static_only_analysis %}STATIC FILE ANALYSIS REPORT{% else %}DETONATED ARTIFACT BEHAVIORAL DOSSIER{% endif %}</span>
                 <h3 id="detonationArtifactName" class="dossier-url-display">Awaiting Staged Payload</h3>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; align-items: center;">
                   <span id="detonationOriginPill" class="dossier-origin-pill">
-                    <span class="pulse-dot"></span> VIRTUALBOX GUEST TELEMETRY ACTIVE
+                    <span class="pulse-dot"></span> {% if static_only_analysis %}STATIC ANALYSIS ONLY · FILE NOT EXECUTED{% else %}VIRTUALBOX GUEST TELEMETRY ACTIVE{% endif %}
                   </span>
                   <span id="detonationShaPill" class="value-pill copyable" title="Click to copy SHA256" style="font-size: 0.75rem; cursor: pointer;">
                     SHA256: <span id="aiSha256">-</span>
@@ -1815,7 +1823,7 @@
                 <div class="bento-card-header">
                   <div class="bento-card-title">
                     <svg viewBox="0 0 24 24"><path d="M12 2L1 21h22L12 2zm0 3.99L19.53 19H4.47L12 5.99zM11 10v4h2v-4h-2zm0 6v2h2v-2h-2z"/></svg>
-                    <span>MITRE ATT&CK & SECURITY ALERTS</span>
+                    <span>{% if static_only_analysis %}STATIC INDICATORS & SECURITY ALERTS{% else %}MITRE ATT&CK & SECURITY ALERTS{% endif %}</span>
                   </div>
                   <span class="card-header-badge" id="techniquesCountBadge">0 DETECTED</span>
                 </div>
@@ -1829,9 +1837,9 @@
                 <div class="bento-card-header">
                   <div class="bento-card-title">
                     <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
-                    <span>SPAWNED PROCESSES & COMMAND LINES</span>
+                    <span>{% if static_only_analysis %}RUNTIME PROCESS DATA{% else %}SPAWNED PROCESSES & COMMAND LINES{% endif %}</span>
                   </div>
-                  <span class="card-header-badge" id="processesCountBadge">0 PROCESSES</span>
+                  <span class="card-header-badge" id="processesCountBadge">{% if static_only_analysis %}NOT COLLECTED{% else %}0 PROCESSES{% endif %}</span>
                 </div>
                 <div id="processesList" style="display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto;">
                   <div style="color: var(--text-muted); font-size: 0.85rem; font-style: italic;">No child processes spawned.</div>
@@ -1845,24 +1853,24 @@
                     <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
                     <span>SYSTEM IMPACT & PERSISTENCE AUDIT</span>
                   </div>
-                  <span class="card-header-badge">HOST AUDIT</span>
+                  <span class="card-header-badge">{% if static_only_analysis %}NO RUNTIME DATA{% else %}HOST AUDIT{% endif %}</span>
                 </div>
                 <div class="telemetry-table">
                   <div class="telemetry-row">
                     <span class="telemetry-key">Dropped Files / Staged Artifacts</span>
-                    <span class="telemetry-value" id="auditDroppedFiles">0 items</span>
+                    <span class="telemetry-value" id="auditDroppedFiles">{% if static_only_analysis %}Not collected{% else %}0 items{% endif %}</span>
                   </div>
                   <div class="telemetry-row">
                     <span class="telemetry-key">Registry Run / Persistence Keys</span>
-                    <span class="telemetry-value" id="auditRegistryKeys">0 keys</span>
+                    <span class="telemetry-value" id="auditRegistryKeys">{% if static_only_analysis %}Not collected{% else %}0 keys{% endif %}</span>
                   </div>
                   <div class="telemetry-row">
                     <span class="telemetry-key">Outbound Foreign Sockets</span>
-                    <span class="telemetry-value" id="auditNetworkBeacons">0 connections</span>
+                    <span class="telemetry-value" id="auditNetworkBeacons">{% if static_only_analysis %}Not collected{% else %}0 connections{% endif %}</span>
                   </div>
                   <div class="telemetry-row">
                     <span class="telemetry-key">Sandbox Containment Result</span>
-                    <span class="telemetry-value" style="color: var(--neon-green);">CleanState Revert Ready</span>
+                    <span class="telemetry-value" style="color: var(--neon-green);">{% if static_only_analysis %}File not executed{% else %}CleanState Revert Ready{% endif %}</span>
                   </div>
                 </div>
               </div>
@@ -1872,12 +1880,12 @@
                 <div class="bento-card-header">
                   <div class="bento-card-title">
                     <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
-                    <span>AI RANDOM FOREST CLASSIFIER TOKENS</span>
+                    <span>{% if static_only_analysis %}STATIC CLASSIFIER FEATURES{% else %}AI CLASSIFIER FEATURES & BEHAVIORAL TOKENS{% endif %}</span>
                   </div>
-                  <span class="card-header-badge">TF-IDF FEATURES</span>
+                  <span class="card-header-badge" id="modelSourceBadge">EMBER2024 + TF-IDF</span>
                 </div>
                 <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 10px;">
-                  Behavioral signature tokens extracted from guest execution and classified by Random Forest model:
+                  {% if static_only_analysis %}Static file indicators and PE structure analyzed by the available EMBER2024 LightGBM and Random Forest classifiers:{% else %}PE structural indicators and behavioral signature tokens classified by EMBER2024 LightGBM and Random Forest models:{% endif %}
                 </p>
                 <div id="mlTokenCloud" style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 140px; overflow-y: auto;">
                   <span class="sample-pill">awaiting tokens...</span>
@@ -1889,7 +1897,7 @@
                 <div class="bento-card-header">
                   <div class="bento-card-title">
                     <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-7 13h-2v-2h2v2zm0-4h-2V8h2v5z"/></svg>
-                    <span>FULL GUEST VM TELEMETRY REPORT (BEHAVIOR_LOG.TXT)</span>
+                    <span>{% if static_only_analysis %}STATIC ANALYSIS REPORT{% else %}FULL GUEST VM TELEMETRY REPORT (BEHAVIOR_LOG.TXT){% endif %}</span>
                   </div>
                   <div style="display: flex; gap: 8px;">
                     <a id="downloadReportLink" href="#" target="_blank" class="term-btn" style="text-decoration: none; display: none;">OPEN RAW REPORT</a>
@@ -1930,7 +1938,7 @@
       </section>
     </div>
 
-    <!-- 3-SECOND CINEMATIC CYBER LOADING SCREEN OVERLAY -->
+    <!-- LIVE RECONNAISSANCE PROGRESS OVERLAY -->
     <div class="cyber-loading-overlay" id="cyberLoadingOverlay">
       <div class="cyber-loading-box">
         <div class="corner-bracket bracket-tl"></div>
@@ -1950,11 +1958,11 @@
         <div class="loading-cyber-title" id="loadingCyberTitle">EXECUTING CYBER RECONNAISSANCE</div>
         <div class="loading-target-url" id="loadingTargetUrl">https://example.com</div>
 
-        <!-- 3-Second High-Precision Progress Timer -->
+        <!-- Real-Time Reconnaissance Progress Indicator -->
         <div class="loading-progress-hud">
           <div class="progress-meta">
             <span>PROBING SECURITY PERIMETER</span>
-            <span class="progress-timer" id="progressTimer">0.00s / 3.00s</span>
+            <span class="progress-timer" id="progressTimer">PROBING...</span>
           </div>
           <div class="cyber-progress-track">
             <div class="cyber-progress-fill" id="loadingProgressFill"></div>
@@ -1983,15 +1991,8 @@
       </div>
     </div>
 
-    <!-- Socket.IO Client Library (Local Offline-Ready + CDN Fallback) -->
+    <!-- Socket.IO Client Library (Local Bundled) -->
     <script src="/static/js/socket.io.min.js"></script>
-    <script>
-      if (typeof io === 'undefined') {
-        const cdnScript = document.createElement('script');
-        cdnScript.src = 'https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.min.js';
-        document.head.appendChild(cdnScript);
-      }
-    </script>
     <script>
       // Sound Effects Synthesizer using Web Audio API
       let soundEnabled = true;
@@ -2059,10 +2060,11 @@
       // Audio Toggle Handler
       const soundToggleBtn = document.getElementById('soundToggleBtn');
       const soundIcon = document.getElementById('soundIcon');
+      const soundText = document.getElementById('soundText');
       soundToggleBtn.addEventListener('click', () => {
         soundEnabled = !soundEnabled;
         soundIcon.textContent = soundEnabled ? '🔊' : '🔇';
-        soundToggleBtn.innerHTML = `${soundIcon.textContent} AUDIO: ${soundEnabled ? 'ON' : 'OFF'}`;
+        soundText.textContent = `AUDIO: ${soundEnabled ? 'ON' : 'OFF'}`;
         if (soundEnabled) playCyberBeep(1000, 0.1);
       });
 
@@ -2148,10 +2150,11 @@
           tagText = '[CRITICAL]';
         }
 
+        const cleanedMsg = msg.replace(/^\[(?:INFO|SUCCESS|WARNING|ERROR|CRITICAL|SYSTEM)\]\s*/i, '');
         line.innerHTML = `
-          <span class="log-ts">[${ts}]</span>
+          <span class="log-ts">[${escapeHtml(ts)}]</span>
           <span class="log-tag ${tagClass}">${tagText}</span>
-          <span class="${tagClass}">${escapeHtml(msg.replace(/\[\w+\]\s*/g, ''))}</span>
+          <span class="${tagClass}">${escapeHtml(cleanedMsg)}</span>
         `;
 
         terminalStream.appendChild(line);
@@ -2204,23 +2207,36 @@
         autoScrollBtn.textContent = `AUTO-SCROLL: ${autoScroll ? 'ON' : 'OFF'}`;
       });
 
-      // HTTPS Padlock Security Badge Audit Modal
+      // Transport Security Status Badge
       const httpsBadge = document.getElementById('httpsPadlockBadge');
       if (httpsBadge) {
+        const isClientHttps = window.location.protocol === 'https:';
+        const padlockIcon = document.getElementById('padlockIcon');
+        const padlockStatus = document.getElementById('padlockStatus');
+        const padlockCipher = document.getElementById('padlockCipher');
+        if (!isClientHttps) {
+          padlockIcon.textContent = '🔓';
+          padlockStatus.textContent = 'LOCAL HTTP';
+          padlockCipher.textContent = 'DEV TRANSPORT';
+          httpsBadge.style.borderColor = 'rgba(255, 183, 3, 0.45)';
+          httpsBadge.style.background = 'rgba(255, 183, 3, 0.08)';
+          httpsBadge.style.color = 'var(--warning)';
+        }
         httpsBadge.addEventListener('click', () => {
           playCyberBeep(1100, 0.08);
-          appendTerminalLog("🔒 [SECURITY AUDIT] Transport Layer Security: TLS 1.3 / HSTS ACTIVE", "success");
-          appendTerminalLog("🔒 [HSTS PRELOAD] Strict-Transport-Security: max-age=63072000; includeSubDomains; preload", "info");
-          appendTerminalLog("🔒 [CSRF GUARD] Anti-CSRF double-submit token verification active.", "info");
-          appendTerminalLog("🔒 [CSP ACTIVE] Content-Security-Policy & Frame-Options: DENY enforced.", "info");
+          const transportSummary = isClientHttps
+            ? 'HTTPS / TLS active with HSTS header'
+            : 'Local HTTP development mode (enable HTTPS/reverse proxy for HSTS/TLS)';
+          appendTerminalLog(`[SECURITY AUDIT] Transport: ${transportSummary}`, isClientHttps ? 'success' : 'warning');
+          appendTerminalLog("[CSRF GUARD] Anti-CSRF double-submit token verification active.", "info");
+          appendTerminalLog("[CSP ACTIVE] Content-Security-Policy & X-Frame-Options: DENY enforced.", "info");
           alert(
-            "🔒 THREAT SANDBOX — ENTERPRISE SECURITY ACTIVE\n\n" +
-            "• Transport: TLS 1.3 Encrypted Handshake\n" +
-            "• HSTS Header: max-age=63072000; includeSubDomains; preload\n" +
-            "• Anti-CSRF: Cryptographic token validation enforced on all POST actions\n" +
-            "• Framing: X-Frame-Options: DENY (Clickjacking immune)\n" +
-            "• CSP: Strict Content Security Policy active\n" +
-            "• Rate Limiter: Per-IP sliding-window quota enforced"
+            "THREAT SANDBOX -- ACTIVE SECURITY CONTROLS\n\n" +
+            `- Transport: ${transportSummary}\n` +
+            "- Anti-CSRF: Double-submit token validation on mutating POST routes\n" +
+            "- Framing: X-Frame-Options: DENY + CSP frame-ancestors 'none'\n" +
+            "- Content-Type: X-Content-Type-Options: nosniff\n" +
+            "- Rate Limiter: Per-IP sliding-window quotas enforced"
           );
         });
       }
@@ -2390,7 +2406,7 @@
         document.getElementById('resPrimaryOrigin').textContent = orig.origin;
 
         // Security Score Ring
-        const score = secHeaders.score || 70;
+        const score = secHeaders.score ?? 0;
         const scoreValText = document.getElementById('scoreValText');
         scoreValText.textContent = `${score}%`;
         const circle = document.getElementById('scoreSvgCircle');
@@ -2408,7 +2424,7 @@
           threat.risk_color === 'danger' ? 'risk-danger' : 
           threat.risk_color === 'warning' ? 'risk-warning' : 'risk-safe'
         );
-        document.getElementById('resGradeLabel').textContent = `SECURITY GRADE: ${secHeaders.grade || 'B'}`;
+        document.getElementById('resGradeLabel').textContent = `SECURITY GRADE: ${secHeaders.grade || 'F'}`;
 
         // 2. Origin & Network Card
         document.getElementById('netOrigin').textContent = orig.origin;
@@ -2416,23 +2432,30 @@
         document.getElementById('netIp').textContent = orig.primary_ip;
         document.getElementById('netPtr').textContent = orig.reverse_dns;
         document.getElementById('netFinalUrl').textContent = orig.final_url;
-        document.getElementById('netRedirects').textContent = orig.redirects_count === 0 ? '0 hops (Direct)' : `${orig.redirects_count} redirects`;
+        document.getElementById('netRedirects').textContent = orig.redirects_count === 0 ? '0 hops (Direct)' : `${orig.redirects_count} redirect${orig.redirects_count === 1 ? '' : 's'}`;
         document.getElementById('netServer').textContent = orig.server_software;
-        document.getElementById('netHttpStatus').textContent = `${orig.http_status || 200} ${orig.http_status_text || 'OK'}`;
+        document.getElementById('netHttpStatus').textContent = `${orig.http_status || 0} ${orig.http_status_text || 'Unavailable'}`;
 
-        // 3. SSL Card with Verified HTTPS Padlock
+        // 3. SSL Card with Verified HTTPS Status
         document.getElementById('sslIssuer').textContent = ssl.issuer || 'Unknown';
         document.getElementById('sslSubject').textContent = ssl.subject || orig.hostname;
         document.getElementById('sslProtocol').textContent = ssl.protocol || 'TLS';
         document.getElementById('sslValidFrom').textContent = ssl.valid_from || 'N/A';
         document.getElementById('sslValidTo').textContent = ssl.valid_to || 'N/A';
-        document.getElementById('sslDaysRemaining').textContent = ssl.days_remaining !== null ? `${ssl.days_remaining} Days` : 'N/A';
+        document.getElementById('sslDaysRemaining').textContent = (ssl.days_remaining !== null && ssl.days_remaining !== undefined) ? `${ssl.days_remaining} Days` : 'N/A';
         
         const sslStatusEl = document.getElementById('sslStatus');
-        if (ssl.is_valid) {
-          sslStatusEl.innerHTML = '<span style="color: var(--neon-green); display: flex; align-items: center; gap: 4px;">🔒 VERIFIED HTTPS (TLS 1.3 / HSTS ACTIVE)</span>';
+        const sslBadgeEl = document.getElementById('sslBadge');
+        if (!ssl.is_https) {
+          sslBadgeEl.textContent = 'UNENCRYPTED';
+          sslStatusEl.innerHTML = '<span style="color: var(--danger); display: flex; align-items: center; gap: 4px;">⚠️ UNENCRYPTED HTTP (NO TLS)</span>';
+        } else if (ssl.is_valid) {
+          sslBadgeEl.textContent = ssl.hsts_enabled ? 'TLS + HSTS' : 'TLS VERIFIED';
+          const hstsLabel = ssl.hsts_enabled ? 'HSTS Active' : 'No HSTS Header';
+          sslStatusEl.innerHTML = `<span style="color: var(--neon-green); display: flex; align-items: center; gap: 4px;">🔒 VERIFIED (${escapeHtml(ssl.protocol || 'TLS')} // ${hstsLabel})</span>`;
         } else {
-          sslStatusEl.innerHTML = '<span style="color: var(--danger); display: flex; align-items: center; gap: 4px;">⚠️ UNTRUSTED / INSECURE HTTP</span>';
+          sslBadgeEl.textContent = 'CERT ERROR';
+          sslStatusEl.innerHTML = `<span style="color: var(--danger); display: flex; align-items: center; gap: 4px;">⚠️ UNTRUSTED CERT (${escapeHtml(ssl.verification_error || 'Verification Failed')})</span>`;
         }
 
         // 4. Permissions Matrix
@@ -2529,9 +2552,13 @@
           domPwdsEl.style.color = 'var(--neon-green)';
         }
 
-        document.getElementById('domForms').textContent = `${dom.forms_count || 0} forms detected`;
-        document.getElementById('domScripts').textContent = `${dom.external_scripts_count || 0} external scripts (${dom.total_scripts || 0} total)`;
-        document.getElementById('domLinks').textContent = `${dom.external_links_count || 0} external links (${dom.total_links || 0} total)`;
+        const fmtCount = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+        const formsCount = dom.forms_count || 0;
+        const extScriptsCount = dom.external_scripts_count || 0;
+        const extLinksCount = dom.external_links_count || 0;
+        document.getElementById('domForms').textContent = `${fmtCount(formsCount, 'form')} detected`;
+        document.getElementById('domScripts').textContent = `${fmtCount(extScriptsCount, 'external script')} (${dom.total_scripts || 0} total)`;
+        document.getElementById('domLinks').textContent = `${fmtCount(extLinksCount, 'external link')} (${dom.total_links || 0} total)`;
 
         // Scroll to dossier smoothly
         dossierContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2576,6 +2603,8 @@
       const aiVerdictBadge = document.getElementById('aiVerdictBadge');
       const aiConfidenceLabel = document.getElementById('aiConfidenceLabel');
       const aiSha256 = document.getElementById('aiSha256');
+      const staticOnlyAnalysis = {{ static_only_analysis | tojson }};
+      const analyzeButtonLabel = {{ ('⚡ RUN STATIC ANALYSIS' if static_only_analysis else '⚡ DETONATE IN VIRTUALBOX') | tojson }};
 
       let currentFile = null;
 
@@ -2637,12 +2666,30 @@
         }
 
         detonateBtn.disabled = false;
-        detonateBtn.textContent = '⚡ DETONATE IN VIRTUALBOX';
+        detonateBtn.textContent = analyzeButtonLabel;
         aiBox.style.display = 'block';
 
         const cls = data.classification || {};
         const telem = data.telemetry || {};
         const isMalicious = cls.prediction === 'MALICIOUS';
+        const isUnknown = cls.prediction === 'UNKNOWN' || !cls.prediction;
+
+        // Analysis Mode Indicator
+        const originPill = document.getElementById('detonationOriginPill');
+        if (staticOnlyAnalysis) {
+          originPill.innerHTML = '<span class="pulse-dot" style="background: var(--cyan); box-shadow: 0 0 8px var(--cyan);"></span> STATIC ANALYSIS ONLY · FILE NOT EXECUTED';
+        } else if (data.analysis_mode === 'ember_pe_static') {
+          originPill.innerHTML = '<span class="pulse-dot" style="background: var(--cyan); box-shadow: 0 0 8px var(--cyan);"></span> EMBER2024 WIN64 LIGHTGBM PE CLASSIFIER (STATIC)';
+        } else if (data.analysis_mode === 'static_fallback') {
+          originPill.innerHTML = '<span class="pulse-dot" style="background: var(--warning); box-shadow: 0 0 8px var(--warning);"></span> STATIC HEURISTIC FALLBACK (VM UNAVAILABLE)';
+        } else {
+          originPill.innerHTML = '<span class="pulse-dot"></span> VIRTUALBOX GUEST TELEMETRY ACTIVE';
+        }
+
+        const modelBadge = document.getElementById('modelSourceBadge');
+        if (modelBadge) {
+          modelBadge.textContent = cls.model_source ? cls.model_source.replace(/_/g, ' ') : 'EMBER2024 + TF-IDF';
+        }
 
         // 1. Artifact Meta
         document.getElementById('detonationArtifactName').textContent = data.filename || 'Unknown Payload';
@@ -2657,18 +2704,21 @@
         };
 
         // Timestamp
-        document.getElementById('detonationTimestamp').textContent = `EXECUTION: ${data.timestamp || new Date().toLocaleTimeString()}`;
+        document.getElementById('detonationTimestamp').textContent = `${staticOnlyAnalysis ? 'ANALYSIS' : 'EXECUTION'}: ${data.timestamp || new Date().toLocaleTimeString()}`;
 
         // 2. Verdict & Confidence
         if (isMalicious) {
-          aiVerdictBadge.textContent = 'CRITICAL MALICIOUS';
+          aiVerdictBadge.textContent = staticOnlyAnalysis ? 'MALICIOUS (STATIC)' : 'CRITICAL MALICIOUS';
           aiVerdictBadge.className = 'risk-level-badge risk-danger';
+        } else if (isUnknown) {
+          aiVerdictBadge.textContent = 'UNCLASSIFIED';
+          aiVerdictBadge.className = 'risk-level-badge risk-warning';
         } else {
-          aiVerdictBadge.textContent = 'BENIGN CLEAN';
+          aiVerdictBadge.textContent = staticOnlyAnalysis ? 'BENIGN (STATIC)' : 'BENIGN CLEAN';
           aiVerdictBadge.className = 'risk-level-badge risk-safe';
         }
 
-        const conf = cls.confidence != null ? cls.confidence : 95.0;
+        const conf = cls.confidence != null ? cls.confidence : 0.0;
         aiConfidenceLabel.textContent = `MODEL CONFIDENCE: ${conf.toFixed(1)}%`;
 
         // Threat Score Ring
@@ -2703,7 +2753,7 @@
           });
         } else {
           techList.innerHTML = `<div style="background: rgba(0, 255, 136, 0.08); border-left: 3px solid var(--neon-green); padding: 10px 14px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.8rem; color: var(--neon-green);">
-            ✓ Clean execution: No adversary evasion or destructive MITRE techniques observed during runtime.
+            ${staticOnlyAnalysis ? 'No configured static threat indicators matched. The file was not executed.' : 'Clean execution: No adversary evasion or destructive MITRE techniques observed during runtime.'}
           </div>`;
         }
 
@@ -2712,7 +2762,7 @@
         const procBadge = document.getElementById('processesCountBadge');
         procList.innerHTML = '';
         const procs = telem.processes || [];
-        procBadge.textContent = `${procs.length} PROCESSES`;
+        procBadge.textContent = staticOnlyAnalysis ? 'NOT COLLECTED' : `${procs.length} PROCESSES`;
 
         if (procs.length > 0) {
           procs.forEach(p => {
@@ -2722,13 +2772,13 @@
             procList.appendChild(item);
           });
         } else {
-          procList.innerHTML = `<div style="color: var(--text-muted); font-size: 0.82rem; font-style: italic; padding: 8px;">Standard execution context; no unauthorized child processes spawned.</div>`;
+          procList.innerHTML = `<div style="color: var(--text-muted); font-size: 0.82rem; font-style: italic; padding: 8px;">${staticOnlyAnalysis ? 'Runtime process data is not collected in static-only mode.' : 'Standard execution context; no unauthorized child processes spawned.'}</div>`;
         }
 
         // 5. Card 3: System Impact
-        document.getElementById('auditDroppedFiles').textContent = `${(telem.dropped_files || []).length} items ${(telem.dropped_files && telem.dropped_files.length > 0) ? '(' + telem.dropped_files.map(f => f.split(' ')[0]).slice(0, 2).join(', ') + ')' : ''}`;
-        document.getElementById('auditRegistryKeys').textContent = `${(telem.registry_keys || []).length} keys ${(telem.registry_keys && telem.registry_keys.length > 0) ? '⚠️' : ''}`;
-        document.getElementById('auditNetworkBeacons').textContent = `${(telem.network_beacons || []).length} sockets ${(telem.network_beacons && telem.network_beacons.length > 0) ? '⚠️' : ''}`;
+        document.getElementById('auditDroppedFiles').textContent = staticOnlyAnalysis ? 'Not collected' : `${(telem.dropped_files || []).length} items ${(telem.dropped_files && telem.dropped_files.length > 0) ? '(' + telem.dropped_files.map(f => f.split(' ')[0]).slice(0, 2).join(', ') + ')' : ''}`;
+        document.getElementById('auditRegistryKeys').textContent = staticOnlyAnalysis ? 'Not collected' : `${(telem.registry_keys || []).length} keys ${(telem.registry_keys && telem.registry_keys.length > 0) ? '⚠️' : ''}`;
+        document.getElementById('auditNetworkBeacons').textContent = staticOnlyAnalysis ? 'Not collected' : `${(telem.network_beacons || []).length} sockets ${(telem.network_beacons && telem.network_beacons.length > 0) ? '⚠️' : ''}`;
 
         // 6. Card 4: ML Token Cloud
         const tokenCloud = document.getElementById('mlTokenCloud');
@@ -2738,7 +2788,11 @@
           tokens.forEach(tok => {
             const pill = document.createElement('span');
             pill.className = 'sample-pill';
-            const isSuspicious = ['vssadmin', 'powershell', 'delete', 'shadows', 'certutil', 'mimikatz', 'regedit', 'taskkill'].some(s => tok.toLowerCase().includes(s));
+            const isSuspicious = [
+              'vssadmin', 'powershell', 'delete', 'shadows', 'certutil',
+              'mimikatz', 'regedit', 'taskkill', 'virtualalloc', 'writeprocessmemory',
+              'createremotethread', 'urldownloadtofile', 'isdebuggerpresent'
+            ].some(s => tok.toLowerCase().includes(s));
             if (isSuspicious) {
               pill.style.borderColor = 'var(--danger)';
               pill.style.color = 'var(--danger)';
@@ -2772,7 +2826,7 @@
         if (!currentFile) return;
 
         detonateBtn.disabled = true;
-        detonateBtn.textContent = 'EXECUTING IN SANDBOX...';
+        detonateBtn.textContent = staticOnlyAnalysis ? 'ANALYZING STATIC FILE...' : 'EXECUTING IN SANDBOX...';
         appendTerminalLog(`Initiating secure transfer of artifact: ${currentFile.name}...`, 'info');
 
         const csrfToken = getCsrfToken();
@@ -2790,28 +2844,51 @@
           });
           const res = await resp.json();
           if (resp.ok) {
-            appendTerminalLog(`Payload deposited. Staged for VirtualBox execution: ${res.filename}`, 'success');
+            appendTerminalLog(
+              staticOnlyAnalysis
+                ? `Payload received for static analysis: ${res.filename}`
+                : `Payload deposited. Staged for VirtualBox execution: ${res.filename}`,
+              'success'
+            );
             appendTerminalLog(`SHA256: ${res.sha256}`, 'info');
-            appendTerminalLog(`Awaiting guest telemetry and AI classification...`, 'info');
+            appendTerminalLog(
+              staticOnlyAnalysis
+                ? 'Static analysis and AI classification in progress...'
+                : 'Awaiting guest telemetry and AI classification...',
+              'info'
+            );
 
             // Set up polling fallback in case WebSocket disconnects
             if (detonationPollTimer) clearInterval(detonationPollTimer);
             let pollAttempts = 0;
             detonationPollTimer = setInterval(async () => {
-              pollAttempts++;
-              if (pollAttempts > 45) { // 90 seconds timeout
+              pollAttempts += 1;
+              if (pollAttempts > 180) {
                 clearInterval(detonationPollTimer);
                 detonationPollTimer = null;
+                appendTerminalLog('Analysis is taking longer than expected. Check the terminal for status and retry polling shortly.', 'warning');
                 detonateBtn.disabled = false;
-                detonateBtn.textContent = '⚡ DETONATE IN VIRTUALBOX';
+                detonateBtn.textContent = analyzeButtonLabel;
                 return;
               }
               try {
-                const pollResp = await fetch(`/api/detonation-result/${res.sha256}`);
+                const lookupId = encodeURIComponent(res.stored_filename || res.sha256);
+                const pollResp = await fetch(`/api/detonation-result/${lookupId}`);
                 if (pollResp.ok) {
                   const pollData = await pollResp.json();
-                  if (pollData && pollData.classification) {
+                  if (pollData && pollData.status === 'error') {
+                    clearInterval(detonationPollTimer);
+                    detonationPollTimer = null;
+                    appendTerminalLog(`Analysis failed: ${pollData.message || 'Unknown error'}`, 'error');
+                    if (pollData.classification) renderDetonationDossier(pollData);
+                    detonateBtn.disabled = false;
+                    detonateBtn.textContent = analyzeButtonLabel;
+                  } else if (pollData && pollData.classification) {
+                    clearInterval(detonationPollTimer);
+                    detonationPollTimer = null;
                     renderDetonationDossier(pollData);
+                    detonateBtn.disabled = false;
+                    detonateBtn.textContent = analyzeButtonLabel;
                   }
                 }
               } catch (err) {}
@@ -2820,18 +2897,24 @@
           } else {
             appendTerminalLog(`Upload rejected: ${res.message}`, 'error');
             detonateBtn.disabled = false;
-            detonateBtn.textContent = '⚡ DETONATE IN VIRTUALBOX';
+            detonateBtn.textContent = analyzeButtonLabel;
           }
         } catch (err) {
           appendTerminalLog(`Transfer failed: ${err}`, 'error');
           detonateBtn.disabled = false;
-          detonateBtn.textContent = '⚡ DETONATE IN VIRTUALBOX';
+          detonateBtn.textContent = analyzeButtonLabel;
         }
       });
 
       // Handle AI Classification Socket event
       if (socket) {
         socket.on('file_detonation_result', (data) => {
+          if (detonationPollTimer) {
+            clearInterval(detonationPollTimer);
+            detonationPollTimer = null;
+          }
+          detonateBtn.disabled = false;
+          detonateBtn.textContent = analyzeButtonLabel;
           renderDetonationDossier(data);
         });
       }

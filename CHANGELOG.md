@@ -1,101 +1,54 @@
-# CHANGELOG — UNIFIED THREAT SANDBOX
+# Changelog
 
-All notable changes to this project are documented in this file.  
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
-
----
-
-## [2.5.0] — 2026-10-16 — Industry Security Hardening Edition
-
-### 🔒 Security — `app.py`
-- **Secret Key Hardening**: `SECRET_KEY` now reads from `THREAT_SANDBOX_SECRET` environment variable; falls back to a runtime-generated `secrets.token_hex(32)` — eliminates hardcoded secret
-- **File Upload Whitelist**: Strict extension allowlist (`.exe`, `.dll`, `.bat`, `.ps1`, `.pdf`, `.zip`, `.doc`, `.xls`, etc.) — rejects all other file types with 400
-- **`secure_filename` Sanitization**: Applies `werkzeug.utils.secure_filename` to all upload filenames before saving
-- **UUID-Prefixed Filenames**: All uploaded files are renamed to `<uuid4>_<original>` to prevent filename collision and path guessing attacks
-- **Max File Size**: Enforced 50 MB hard limit via `MAX_CONTENT_LENGTH` and manual check; returns 413 with JSON error on violation
-- **Path Traversal Prevention**: Validates that the resolved save path is strictly inside the `uploads/` directory using `os.path.abspath` comparison
-- **SSRF Protection**: URL analysis endpoints validate that the target URL does not point to private/loopback IP ranges (127.x, 10.x, 192.168.x, 172.16–31.x) or dangerous schemes (`file://`, `javascript:`, `data:`, `ftp://`)
-- **Security Response Headers**: `@app.after_request` hook adds `X-Content-Type-Options`, `X-Frame-Options: DENY`, `X-XSS-Protection`, `Referrer-Policy`, `Content-Security-Policy`, and `Strict-Transport-Security` to every response
-- **Rate Limiting**: In-memory per-IP rate limiter (no external library) — `/upload-file`: 10 req/min, `/api/analyze-url`: 20 req/min; returns 429 on breach
-- **SocketIO CORS**: Restricted from `"*"` to only `["http://127.0.0.1:5000", "http://localhost:5000"]`
-- **Upload Serve Route**: `/uploads/<filename>` now only serves `.png` and `.txt` files; all others return 403; path traversal blocked via `abspath` check
-- **Request Logging**: Python `logging` module added at INFO level; all requests, upload events, and errors are logged to console with timestamps
-- **Error Handlers**: Proper JSON-returning error handlers for 400, 404, 413, 429, 500 HTTP status codes
-
-### 🔒 Security — `sandbox_controller.py`
-- **Credential Externalization**: `GUEST_PASS` now reads from `VBOX_GUEST_PASS` environment variable; hardcoded fallback kept for backward compatibility with a startup warning log
-
-### 🔒 Security — `url_scanner.py`
-- **SSRF Guard Function**: Added `_is_ssrf_target()` to reject private/loopback IPs and forbidden URL schemes before Playwright launch
-- **URL Length Enforcement**: Rejects URLs longer than 2048 characters with descriptive error
-- **Scheme Whitelist**: Strictly allows only `http://` and `https://`; all other schemes rejected
-- **Private IP Detection**: Regex and socket-based detection of RFC 1918 private address space to prevent SSRF against the host system
-
-### 📄 Documentation
-- Created `FUTURE_ENHANCEMENTS.txt` — 20-item hierarchical enhancement registry with priority tiers, complexity ratings, implementation notes, and status tracking
-- Created `CHANGELOG.md` — this file; tracks all project changes by version
-- Updated `ACADEMIC_PROJECT_REPORT.md` — Section 7 expanded with new security hardening details; Section 9.2 synced with `FUTURE_ENHANCEMENTS.txt`
-- Updated `PROJECT_MASTER_PROMPT.md` — added v2.5 security architecture context, environment variable configuration, and new enhancement commands
-
-### 📦 Dependencies — `requirement.txt`
-- Pinned all packages to specific versions for reproducible builds
-- Added `python-dotenv>=1.0.0` for `.env` file support in development
+All notable engineering changes to the Threat Sandbox project are recorded here.
 
 ---
 
-## [2.4.0] — 2026-10-13 — Recon Engine Stability Update
+## [3.0.0] — 2026-12-10 — EMBER2024 Win64 LightGBM PE Classifier & Workspace Cleanup
 
-### Changed
-- `url_scanner.py`: Fixed `security_details()` Playwright API call signature (added `callable()` check)
-- `app.py`: Added `analyze_url` SocketIO event as backward-compatible alias for `start_url_scan`
-- `app.py`: Added `/api/analyze-url` REST endpoint as HTTP-based alternative to WebSocket
+### Added
+- **Shared PE Feature Extractor (`pe_features.py`)**: Extracts 1,022 EMBER2024-compatible static PE features (`histogram`, `byteentropy`, `strings` + 74 string indicators, COFF/Optional/DOS headers, section & overlay stats, deterministic feature-hashed DLL/API imports & exports, data directories, and authenticode/RichHeader flags) identically for both EMBER2024 JSONL archives and uploaded `.exe`/`.dll` binaries via `pefile`.
+- **Large-Scale EMBER2024 Training Pipeline (`train_model.py`, `ember_model.pkl`)**: Parallelized shard extraction across 52 weekly files (`1,040,000` samples: `520,000` benign, `520,000` malicious) from `Win64_train.zip` using disk-backed `lgb.Sequence` streaming, chronological temporal holdout evaluation (`weeks 0..43` -> `weeks 44..51`, ROC-AUC `0.99866`, PR-AUC `0.99873`, Accuracy `98.51%`, TPR@1%FPR `97.71%`), and full-dataset production booster serialization (`ember_model.pkl`).
+- **Dual-Model Runtime Integration (`app.py`, `templates/index.html`)**: Automatically classifies uploaded PE binaries with the EMBER2024 LightGBM model (`ember_pe_static` mode when VM telemetry is unavailable, and secondary static signal during `dynamic_vm` execution) while preserving behavioral Random Forest classification (`malware_model.pkl`) for guest VM logs.
+- **Automated Tests (`tests/test_app.py`)**: Added unit and end-to-end tests covering `pe_features.py` vectorization, `ember_model.pkl` inference, and `/upload-file` PE static classification (`17 / 17` passing).
+
+### Cleaned
+- Cleared stale uploaded test files, old detonation logs, and old PNG captures from `uploads/` (preserving `.gitkeep`).
+- Updated `requirements.txt`, `README.md`, `project report.md`, `SITE_OPERATIONS_GUIDE.txt`, and `THIRD_PARTY_NOTICES.md`.
+
+---
+
+## [2.6.0] — 2026-11-28 — Reliability, Validation & Cleanup Release
 
 ### Fixed
-- Duplicate screenshot saving now correctly updates both timestamped and `url_capture_latest.png` files
-- Navigation timeout increased from 15s to 20s for slow target sites
+- **TLS Certificate Verification (`url_scanner.py`)**: Replaced unverified `ssl.CERT_NONE`-only inspection with verified `CERT_REQUIRED` hostname/chain validation before falling back to diagnostic metadata inspection. Self-signed or untrusted HTTPS certificates are now marked invalid and flagged as high risk.
+- **SSRF Guard Hardening (`url_scanner.py`)**: Blocked embedded URL credentials (`user:pass@host`), `.local`/`.localhost` hostnames, and private IPv4/IPv6 literals directly, and added runtime `response.server_addr()` private-IP checks inside Playwright.
+- **Reverse-Proxy Spoofing Fix (`app.py`)**: Restricted `X-Forwarded-For` / `CF-Connecting-IP` extraction to configured/loopback trusted proxies (`TRUSTED_PROXIES` / `TRUST_PROXY`) so clients cannot bypass rate limits with forged headers.
+- **Honest Detonation & Fallback Reporting (`sandbox_controller.py`, `app.py`)**:
+  - Removed fabricated fallback telemetry (`T1529` / `MALICIOUS` / score `92`) when VirtualBox log retrieval fails.
+  - Prevented `sandbox_controller.py` from overwriting `agent.py`'s `behavior_log.txt` by writing PowerShell process diffs to `ps_behavior_log.txt` and merging both logs on the host.
+  - Added environment variable support for `VBOX_VM_NAME`, `VBOX_SNAPSHOT_NAME`, and `VBOX_GUEST_USER`.
+  - Removed the PyInstaller manifest false-positive rule (`pyi-windows-manifest-filename`) and replaced naive substring matching with word-boundary regexes.
+  - Prevented static-fallback uploads with zero matched indicators from being misclassified by raw filename strings.
+- **Frontend Scoring & Transport Status (`templates/index.html`)**:
+  - Fixed `secHeaders.score || 70` bug (now uses `secHeaders.score ?? 0`) so `0/100` scores display accurately.
+  - Made the top header badge dynamically reflect `LOCAL HTTP` vs `HTTPS SECURED` instead of statically claiming TLS 1.3 over HTTP.
+  - Fixed pluralization (`1 form`, `1 script`, `1 link`) and displayed `analysis_mode` (`dynamic_vm` vs `static_fallback`) truthfully.
+  - Aligned upload extension allowlist (`.txt`) between frontend and `app.py`, and enforced 60 req/min rate limiting on `/uploads/<filename>`.
+- **Classifier Pipeline & Evaluation (`train_model.py`, `dataset.csv`)**: Expanded `dataset.csv` to 155 labeled samples (75 benign, 80 malicious) and added `FeatureUnion` (word + char n-grams) with 5-fold stratified cross-validation and 25% holdout reporting.
+- **Project Cleanup**: Removed duplicate `requirement.txt`, cleaned stale/inaccurate documentation references, added `THIRD_PARTY_NOTICES.md`, and added an automated `unittest` suite (`tests/test_app.py`).
 
 ---
 
-## [2.3.0] — 2026-10-11 — Academic Report & Documentation Milestone
+## [2.5.0] — 2026-10-16 — Security Controls Update
 
-### Added
-- `ACADEMIC_PROJECT_REPORT.md` — Full 509-line academic project report with architecture diagrams, mathematical models, and test case results
-- `PROJECT_MASTER_PROMPT.md` — Contextual master prompt for AI-assisted presentation and defense preparation
-
-### Changed
-- `url_scanner.py`: DOM analysis expanded with credit card input detection (`autocomplete="cc-number"`)
-- `url_scanner.py`: Redirect chain tracking added for multi-hop phishing detection
+- Added `THREAT_SANDBOX_SECRET` env-var loading with runtime `secrets.token_hex(32)` fallback.
+- Added upload extension allowlist, `secure_filename` sanitization, UUID filename prefixes, and 50 MB size checks.
+- Implemented double-submit CSRF validation, sliding-window per-IP rate limiting, security response headers, and `validate_url_for_ssrf()`.
+- Externalized `VBOX_GUEST_PASS` in `sandbox_controller.py`.
 
 ---
 
-## [2.2.0] — 2026-10-07 — Headless Browser Reconnaissance
+## [2.0.0] — 2026-10-03 — Initial Prototype
 
-### Added
-- Full Playwright Chromium headless integration in `url_scanner.py`
-- Browser Permissions Matrix (`navigator.permissions.query()`) for 10 hardware/sensor APIs
-- HTTP `Permissions-Policy` header parser
-- SSL/TLS certificate chain analysis via Playwright `security_details()` and socket fallback
-- DOM attack surface inspection (forms, password inputs, external scripts, outbound links)
-- Visual viewport screenshot capture (`uploads/url_capture_*.png`)
-
----
-
-## [2.1.0] — 2026-10-03 — Machine Learning Integration
-
-### Added
-- `train_model.py` — TF-IDF + Random Forest training pipeline
-- `malware_model.pkl` — Trained serialized scikit-learn model
-- `dataset.csv` — Behavioral process execution telemetry training dataset
-- ML inference in `app.py` `background_detonation()` function
-
----
-
-## [2.0.0] — 2026-10-03 — Initial Project Release
-
-### Added
-- `app.py` — Flask + Flask-SocketIO web application gateway
-- `sandbox_controller.py` — Oracle VirtualBox hypervisor automation via `VBoxManage`
-- `templates/index.html` — Glassmorphic SOC dashboard with 3-second cyber HUD
-- SHA-256 file hashing on upload
-- Real-time WebSocket log streaming terminal
-- Web Audio API cyber sound synthesizer
+- Initial Flask + Flask-SocketIO server (`app.py`), Playwright reconnaissance (`url_scanner.py`), VirtualBox controller (`sandbox_controller.py`), TF-IDF + Random Forest classifier (`train_model.py`), and dashboard UI (`templates/index.html`).

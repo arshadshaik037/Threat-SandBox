@@ -24,6 +24,7 @@ MANIFEST
 
 # Virtual Environments
 .venv/
+.railway-cli/
 venv/
 ENV/
 env/

@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+.railway-cli
+venv
+__pycache__
+*.py[cod]
+.env
+.env.*
+!.env.example
+uploads/*
+!uploads/.gitkeep
+*.log
+url_capture_*.png
