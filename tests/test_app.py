@@ -631,7 +631,7 @@ class ThreatSandboxTests(unittest.TestCase):
             self.assertIn("T1059", merged)
             self.assertIn("test.exe", merged)
 
-    def _upload_and_poll(self, filename, content):
+    def _upload_and_poll(self, filename, content, expected_status="completed"):
         response = self.client.post(
             "/upload-file",
             data={"malware_file": (io.BytesIO(content), filename)},
@@ -644,7 +644,7 @@ class ThreatSandboxTests(unittest.TestCase):
         for _ in range(100):
             result = self.client.get(f"/api/detonation-result/{stored_name}").get_json()
             if result["status"] != "pending":
-                self.assertEqual(result["status"], "completed", result)
+                self.assertEqual(result["status"], expected_status, result)
                 self.assertEqual(result["sha256"], receipt["sha256"])
                 return result
             time.sleep(0.05)
@@ -653,10 +653,10 @@ class ThreatSandboxTests(unittest.TestCase):
     @patch.object(sandbox_app, "STATIC_ONLY_ANALYSIS", True)
     def test_upload_file_and_poll_static_fallback_end_to_end(self):
         with patch("sandbox_controller.detonate_file") as guest:
-            result = self._upload_and_poll("benign_note.txt", b"hello benign sample")
+            result = self._upload_and_poll("benign_note.txt", b"hello benign sample", expected_status="error")
             guest.assert_not_called()
         self.assertEqual(result["analysis_mode"], "static_fallback")
-        self.assertEqual(result["classification"]["prediction"], "BENIGN")
+        self.assertEqual(result["classification"]["prediction"], "UNKNOWN")
         self.assertEqual(self.client.get("/uploads/" + result["stored_filename"]).status_code, 403)
         with self.client.get(result["report_url"]) as report:
             self.assertEqual(report.status_code, 200)
@@ -682,22 +682,29 @@ class ThreatSandboxTests(unittest.TestCase):
     @patch.object(sandbox_app, "STATIC_ONLY_ANALYSIS", True)
     def test_unreadable_static_input_is_inconclusive(self):
         with patch("app._extract_static_indicators", side_effect=OSError("unavailable")):
-            result = self._upload_and_poll("example.txt", b"hello")
+            result = self._upload_and_poll("example.txt", b"hello", expected_status="error")
         self.assertTrue(result["static_check_failed"])
         self.assertEqual(result["classification"]["prediction"], "UNKNOWN")
         self.assertNotIn("no_static_indicators", result["telemetry"]["raw_log"])
 
-    @patch.object(sandbox_app, "STATIC_ONLY_ANALYSIS", True)
+    @patch.object(sandbox_app, "STATIC_ONLY_ANALYSIS", False)
     def test_no_recognized_features_does_not_imply_benign(self):
         model = MagicMock()
         vectorizer = MagicMock()
         vectorizer.transform.return_value.nnz = 0
         model.named_steps = {"features": vectorizer}
+
+        def fake_guest(path, emit_log):
+            report = os.path.join(sandbox_app.UPLOADS_DIR, f"report_{os.path.basename(path)}.txt")
+            with open(report, "w", encoding="utf-8") as handle:
+                handle.write("[BEHAVIORAL-SUMMARY-TOKENS] unfamiliar")
+            return {"executed": True, "report_path": report}
+
         with (
             patch.object(sandbox_app, "ml_model", model),
-            patch.object(sandbox_app, "_extract_static_indicators", return_value=(["unfamiliar"], [])),
+            patch("sandbox_controller.detonate_file", side_effect=fake_guest),
         ):
-            result = self._upload_and_poll("example.txt", b"hello")
+            result = self._upload_and_poll("example.txt", b"hello", expected_status="error")
         self.assertEqual(result["classification"]["prediction"], "UNKNOWN")
         self.assertTrue(result["classification"]["no_known_features"])
         model.predict.assert_not_called()

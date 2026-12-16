@@ -213,11 +213,7 @@ def _check_rate_limit(bucket_key: str, limit: int, window: int = 60) -> tuple[bo
         return False, remaining, 0
 
 
-VM_QUEUE_ENABLED = install_queue(app, _is_https_request, _get_client_ip, _check_rate_limit)
-if VM_QUEUE_ENABLED:
-    # The public upload handler must never launch a VM, including on a misconfigured host.
-    STATIC_ONLY_ANALYSIS = True
-    STATIC_VM_NOTICE = "This was a static upload. Request a separate run in the private VM queue."
+VM_QUEUE_ENABLED = False
 
 
 def _rate_limit_response(message: str, limit: int, retry_after: int):
@@ -766,14 +762,11 @@ def handle_file_upload():
         }
         if static_check_failed:
             stream_log("Static checks failed. No verdict is available.", "warning")
-        elif analysis_mode == "static_fallback" and not static_indicators_found:
-            classification_result = {
-                "prediction": "BENIGN",
-                "confidence": 85.0,
-                "label": 0,
-                "model_source": "Static_Heuristic_Fallback",
-            }
-            stream_log("[SUCCESS] Static fallback found no suspicious indicators (BENIGN).", "success")
+        elif analysis_mode != "dynamic_vm" or not log_data:
+            stream_log(
+                "[ERROR] VirtualBox behaviour_log.txt is unavailable; file analysis cannot complete without VM telemetry.",
+                "error",
+            )
         elif ml_model and log_data:
             token_match = re.search(r"\[BEHAVIORAL-SUMMARY-TOKENS\]\s*(.*)", log_data)
             ml_input = token_match.group(1).strip() if token_match and token_match.group(1).strip() else log_data
@@ -873,8 +866,26 @@ def handle_file_upload():
                 return "Executed inside the isolated Windows guest with no observed process, file, registry, or network changes."
             return "When run in the isolated Windows guest, this file " + ", ".join(actions) + "."
 
+        analysis_complete = (
+            analysis_mode == "dynamic_vm"
+            and bool(vm_result.get("executed"))
+            and bool(log_data)
+            and classification_result.get("model_source") == "Behavioral_RandomForest"
+        )
+        failure_message = None
+        if not analysis_complete:
+            if analysis_mode != "dynamic_vm" or not vm_result.get("executed") or not log_data:
+                failure_message = (
+                    "File analysis could not complete: VirtualBox behaviour_log.txt telemetry is required."
+                )
+            else:
+                failure_message = (
+                    "File analysis could not complete: RandomForest classification of behaviour_log.txt failed or was unavailable."
+                )
+
         detonation_payload = {
-            "status": "completed",
+            "status": "completed" if analysis_complete else "error",
+            **({"message": failure_message} if failure_message else {}),
             "analysis_mode": analysis_mode,
             "system_impact": _summarize_vm_impact(telemetry_details, vm_result, analysis_mode),
             "static_check_failed": static_check_failed,

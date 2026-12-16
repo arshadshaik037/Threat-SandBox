@@ -3,22 +3,21 @@
 Threat Sandbox is a Flask + Socket.IO security review dashboard for inspecting suspicious URLs and analyzing Windows files. It combines:
 
 1. **Web Origin Inspector** — opens an authorized public HTTPS/HTTP URL in a fresh headless Chromium context, validates every DNS/IP hop against SSRF, inspects TLS certificates, grades six HTTP security headers, inventories forms/scripts/permissions, and captures a 1280 × 800 viewport screenshot.
-2. **File Analyzer & Behavioral Classifier** — computes SHA-256 digests, runs a Random Forest behavioral classifier (`malware_model.pkl`) on VirtualBox `behaviour_log.txt` telemetry (or static fallback rules when offline), and summarizes findings in plain English.
+2. **File Analyzer & Behavioral Classifier** — computes SHA-256 digests, runs a Random Forest behavioral classifier (`malware_model.pkl`) on VirtualBox `behaviour_log.txt` telemetry, and summarizes findings in plain English. File analysis completes only when VirtualBox `behaviour_log.txt` telemetry is collected and classified by the Random Forest model.
 3. **VirtualBox Detonation & Before/After System Scan** — detonates Windows executables inside an isolated `Windows10Sandbox` VirtualBox guest (`CleanState` snapshot). The guest agent scans processes, user/temp files, Run registry keys, and TCP connections **before** and **after** executing the file, writes `behaviour_log.txt`, restores the clean snapshot, and reports `system_impact` (what the file does to the system if run).
-
-> **Documentation:** [Project Report](docs/PROJECT_REPORT.md) · [Railway Setup](docs/RAILWAY.md) · [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt) · [Private VM Queue](docs/VM_QUEUE.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
+   > **Documentation:** [Project Report](docs/PROJECT_REPORT.md) · [Railway Setup](docs/RAILWAY.md) · [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt) · [Private VM Queue](docs/VM_QUEUE.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
 ---
 
 ## Review Brief & Client Output
 
 Every completed review produces a structured brief:
+
 - **Observed:** Concrete response or file evidence (status codes, headers, SHA-256, spawned processes, or guest telemetry).
 - **Inferred:** How the header grader, static rules, or ML classifiers interpreted those observations.
 - **Still unknown:** Gaps that matter for the next decision (e.g., unexecuted dynamic behavior in static mode).
 - **`system_impact` (File Analysis):** A plain-English summary for the client explaining what the file does to the system if run (process spawns, file creations/modifications, registry changes, network connections, or guest disruption), or stating clearly when VirtualBox detonation did not run.
-
-**Download JSON** exports a sanitized brief (via `static/js/review.js`) containing hostname or SHA-256, timestamp, and brief, while omitting full URLs, query strings, filenames, raw logs, and screenshots.
+  **Download JSON** exports a sanitized brief (via `static/js/review.js`) containing hostname or SHA-256, timestamp, and brief, while omitting full URLs, query strings, filenames, raw logs, and screenshots.
 
 ---
 
@@ -40,14 +39,11 @@ Open `http://127.0.0.1:5000`. Verify health from another PowerShell window:
 Invoke-RestMethod http://127.0.0.1:5000/healthz
 ```
 
-Expected status: `ok`.
-
----
+## Expected status: `ok`.
 
 ## Environment Variables & Configuration
 
 Copy `.env.example` to `.env` for persistent local settings (never commit `.env` or credentials).
-
 | Variable | Purpose | Default / Notes |
 | --- | --- | --- |
 | `THREAT_SANDBOX_SECRET` | Flask session & CSRF signing key | Set a 32+ char random hex string in production |
@@ -76,37 +72,37 @@ Copy `.env.example` to `.env` for persistent local settings (never commit `.env`
 
 - **Accepted Extensions:** `.exe`, `.dll`, `.bat`, `.ps1`, `.vbs`, `.js`, `.pdf`, `.zip`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.txt` (50 MiB max request size).
 - **Report Modes:**
-  - `dynamic_vm`: Live VirtualBox guest before/after system scan (`behaviour_log.txt`) analyzed by the server's behavioral Random Forest (`malware_model.pkl`) and telemetry parser.
-  - `static_fallback`: Command/pattern matching in filename and first 16 MiB of content when VirtualBox detonation is unavailable or disabled.
+  - `dynamic_vm`: Live VirtualBox guest before/after system scan (`behaviour_log.txt`) analyzed by the server's behavioral Random Forest (`malware_model.pkl`) and telemetry parser. File analysis requires `dynamic_vm` and Random Forest classification to complete; otherwise it returns an error.
 
 ---
 
-## VirtualBox Detonation & Private VM Queue
+## VirtualBox Detonation
 
 ### Local Dashboard (`auto` mode)
+
 1. Configure `Windows10Sandbox` with Guest Additions and a `CleanState` snapshot (see [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt)).
 2. Set `THREAT_SANDBOX_VM_MODE=auto` and `VBOX_GUEST_PASS` in `.env`.
 3. Run `.\start_local.bat --check` for a read-only preflight check, or `.\start_local.bat` to launch the local dashboard on `http://127.0.0.1:5050`.
 4. `sandbox_controller.py` restores `CleanState`, boots the VM headless, waits for Guest Additions, copies the sample with retry handling, executes the guest monitor script, collects behavioral logs, and verifies snapshot rollback.
 
-### Hosted / Railway + Local Worker (`/vm`)
-- The hosted Railway upload form runs in `static` mode.
-- For an approved guest run, open `/vm` (see [VM Queue Docs](docs/VM_QUEUE.md)). The browser submits a SHA-256 digest and file size; the Windows operator runs `.\start_worker.bat` (`vm_worker.py`) locally, selects the matching `.exe`, and approves the job.
+### Hosted / Railway
+
+- The private VM queue (`/vm`) has been removed from the web dashboard. Hosted deployments without VirtualBox cannot complete file analysis.
 
 ---
 
 ## Project Structure
 
-| File / Directory | Responsibility |
-| --- | --- |
-| `app.py` | Flask + Socket.IO server, CSRF/rate limiting, file upload, `/vm` queue routes, `system_impact` summary |
-| `url_scanner.py` | SSRF-guarded Playwright URL inspector, TLS & header grader, gzip/deflate asset fetcher |
-| `sandbox_controller.py` | VirtualBox `VBoxManage` controller, guest readiness/copyto/monitor, snapshot rollback verification |
-| `train_model.py` | Training script for `malware_model.pkl` |
-| `vm_queue.py`, `vm_worker.py`, `vm_keys.py` | Private VM job queue, local operator approval worker, and key management |
-| `templates/` & `static/` | Dashboard UI (`index.html`, `vm.html`, `review.js`, `vm.js`, `vm.css`) |
-| `tests/` | Unit, queue, browser preview, and JS privacy tests |
-| `docs/` | Detailed architecture, Railway, VirtualBox, and VM queue documentation |
+| File / Directory                            | Responsibility                                                                                         |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `app.py`                                    | Flask + Socket.IO server, CSRF/rate limiting, file upload, `/vm` queue routes, `system_impact` summary |
+| `url_scanner.py`                            | SSRF-guarded Playwright URL inspector, TLS & header grader, gzip/deflate asset fetcher                 |
+| `sandbox_controller.py`                     | VirtualBox `VBoxManage` controller, guest readiness/copyto/monitor, snapshot rollback verification     |
+| `train_model.py`                            | Training script for `malware_model.pkl`                                                                |
+| `vm_queue.py`, `vm_worker.py`, `vm_keys.py` | Private VM job queue, local operator approval worker, and key management                               |
+| `templates/` & `static/`                    | Dashboard UI (`index.html`, `vm.html`, `review.js`, `vm.js`, `vm.css`)                                 |
+| `tests/`                                    | Unit, queue, browser preview, and JS privacy tests                                                     |
+| `docs/`                                     | Detailed architecture, Railway, VirtualBox, and VM queue documentation                                 |
 
 ---
 
@@ -120,8 +116,7 @@ Run the Python test suite:
 
 - To include the offline Chromium browser test (`tests/test_preview_browser.py`), set `$env:TEST_PREVIEW_BROWSER = "1"`.
 - With Node.js 18+, run `node --test tests/test_review.js` for the brief and privacy export tests.
-
-To retrain the behavioral model into a temporary path without overwriting `malware_model.pkl`:
+  To retrain the behavioral model into a temporary path without overwriting `malware_model.pkl`:
 
 ```powershell
 .\.venv\Scripts\python.exe train_model.py --skip-ember --model "$env:TEMP\behavior-check.pkl"
@@ -135,5 +130,4 @@ To retrain the behavioral model into a temporary path without overwriting `malwa
 - **Access Control:** There is no user account system. Anyone with dashboard access can submit scans, and anyone with a report/screenshot URL can read that artifact. Restrict access before sharing.
 - **Railway:** Built via `Dockerfile` and `railway.json` with `/healthz` healthcheck (see [Railway Setup](docs/RAILWAY.md)).
 - **Windows Quick Tunnel:** `start_live.bat` / `stop_live.bat` launch static mode with `%LOCALAPPDATA%\cloudflared.exe` on port 5000.
-
-Use this project for authorized defensive security reviews only.
+  Use this project for authorized defensive security reviews only.

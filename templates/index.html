@@ -1369,9 +1369,6 @@
         </div>
 
         <div class="header-controls">
-          {% if vm_queue_enabled %}
-          <a href="/vm" class="https-padlock-badge" style="color:var(--cyan);text-decoration:none">Private VM queue &rarr;</a>
-          {% endif %}
           <div
             class="https-padlock-badge"
             id="httpsPadlockBadge"
@@ -1685,13 +1682,8 @@
               <p class="scanner-desc">
                 {% if static_only_analysis %}
                 This server checks PE structure and command patterns. Files stay on this server.
-                {% if vm_queue_enabled %}
-                For an approved VirtualBox run, use the
-                <a href="/vm" style="color: var(--cyan)">private VM queue</a> before uploading here.
-                {% else %}
                 The hosted dashboard cannot access VirtualBox on your PC. For VM analysis, run
                 <code>start_local.bat</code> on the Windows host and use its local dashboard.
-                {% endif %}
                 {% else %}
                 This mode can run the file in the configured Windows guest. If guest logs are unavailable, the report shows static findings. Use only an isolated lab VM.
                 {% endif %}
