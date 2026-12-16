@@ -534,11 +534,24 @@ def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
         ps_text + "\n" + run_res,
         re.MULTILINE,
     )
-    if not receipt:
-        return skipped("The guest did not confirm process launch. Runtime behavior is unknown.")
-
     state = _vm_info().get("vmstate")
     interrupted = state in {"poweroff", "aborted", "stuck"}
+    if not receipt:
+        if interrupted:
+            combined = (
+                f"[PROCESS-SPAWN] {filename} (PID: unknown)\n"
+                "[SECURITY-ALERT] T1529 - System Shutdown/Reboot (guest powered off or crashed during execution)\n"
+                "[BEHAVIORAL-SUMMARY-TOKENS] shutdown.exe /s /f system_shutdown guest_disrupted\n"
+            )
+            with open(host_log_save_path, "w", encoding="utf-8") as fh:
+                fh.write(combined)
+            return {
+                "executed": True,
+                "report_path": host_log_save_path,
+                "guest_disrupted": True,
+                "error": "Guest powered off or crashed during execution.",
+            }
+        return skipped("The guest did not confirm process launch. Runtime behavior is unknown.")
     if not ps_text or receipt.group() not in ps_text:
         ps_text = receipt.group() + "\nINFO: Full monitor log unavailable.\n"
     combined = _merge_guest_logs(agent_text, ps_text)

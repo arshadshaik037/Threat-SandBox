@@ -83,7 +83,7 @@ Copy `.env.example` to `.env` for persistent local settings (never commit `.env`
 1. Configure `Windows10Sandbox` with Guest Additions and a `CleanState` snapshot (see [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt)).
 2. Set `THREAT_SANDBOX_VM_MODE=auto` and `VBOX_GUEST_PASS` in `.env`.
 3. Run `.\start_local.bat --check` for a read-only preflight check, or `.\start_local.bat` to launch the local dashboard on `http://127.0.0.1:5050`.
-4. `sandbox_controller.py` restores `CleanState`, boots the VM headless, waits for Guest Additions, copies the sample with retry handling, executes the guest monitor script, collects behavioral logs, and verifies snapshot rollback.
+4. `sandbox_controller.py` restores `CleanState`, boots the VM headless, waits for Guest Additions, copies the sample with retry handling, executes the guest monitor script, collects behavioral logs, and verifies snapshot rollback. If the guest powers off or crashes during execution (`guest_disrupted`), it records `T1529` shutdown/disruption telemetry so the Random Forest classifier classifies the sample instead of returning `UNKNOWN`.
 
 ### Hosted / Railway
 

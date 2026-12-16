@@ -579,10 +579,11 @@ class ThreatSandboxTests(unittest.TestCase):
             patch("sandbox_controller.run_cmd", side_effect=fake_run_cmd),
         ):
             res = sandbox_controller.detonate_file(sample_path, emit_log=lambda *_: None)
-            self.assertFalse(res["executed"])
-            self.assertIn("did not confirm", res["error"])
-            self.assertIsNone(res["report_path"])
-            self.assertFalse(real_exists(expected_report))
+            self.assertTrue(res["executed"])
+            self.assertTrue(res["guest_disrupted"])
+            self.assertIn("powered off or crashed", res["error"])
+            self.assertEqual(res["report_path"], expected_report)
+            self.assertTrue(real_exists(expected_report))
 
     @patch.object(sandbox_controller, "GUEST_PASS", "test-only")
     def test_sandbox_controller_merges_agent_and_ps_logs(self):
