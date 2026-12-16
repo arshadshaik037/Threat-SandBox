@@ -3,8 +3,8 @@
 Threat Sandbox is a Flask + Socket.IO security review dashboard for inspecting suspicious URLs and analyzing Windows files. It combines:
 
 1. **Web Origin Inspector** — opens an authorized public HTTPS/HTTP URL in a fresh headless Chromium context, validates every DNS/IP hop against SSRF, inspects TLS certificates, grades six HTTP security headers, inventories forms/scripts/permissions, and captures a 1280 × 800 viewport screenshot.
-2. **File Analyzer & ML Classifiers** — computes SHA-256 digests, extracts 1,022 PE features for an EMBER2024 Win64 LightGBM classifier, runs a Random Forest behavioral classifier, and summarizes findings in plain English.
-3. **VirtualBox Detonation & Private VM Queue** — optionally detonates Windows executables inside an isolated `Windows10Sandbox` VirtualBox guest (`CleanState` snapshot), collects guest process/behavior telemetry, restores the clean snapshot, and reports `system_impact` (what the file does to the system if run).
+2. **File Analyzer & Behavioral Classifier** — computes SHA-256 digests, runs a Random Forest behavioral classifier (`malware_model.pkl`) on VirtualBox `behaviour_log.txt` telemetry (or static fallback rules when offline), and summarizes findings in plain English.
+3. **VirtualBox Detonation & Before/After System Scan** — detonates Windows executables inside an isolated `Windows10Sandbox` VirtualBox guest (`CleanState` snapshot). The guest agent scans processes, user/temp files, Run registry keys, and TCP connections **before** and **after** executing the file, writes `behaviour_log.txt`, restores the clean snapshot, and reports `system_impact` (what the file does to the system if run).
 
 > **Documentation:** [Project Report](docs/PROJECT_REPORT.md) · [Railway Setup](docs/RAILWAY.md) · [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt) · [Private VM Queue](docs/VM_QUEUE.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
@@ -24,7 +24,7 @@ Every completed review produces a structured brief:
 
 ## Quick Start (Windows PowerShell)
 
-Use Python 3.10 or 3.11 in the repository root. Both trained models (`ember_model.pkl` and `malware_model.pkl`) are included.
+Use Python 3.10 or 3.11 in the repository root. The trained behavioral model (`malware_model.pkl`) is included.
 
 ```powershell
 python -m venv .venv
@@ -64,6 +64,7 @@ Copy `.env.example` to `.env` for persistent local settings (never commit `.env`
 
 ## Web Origin Inspector (`url_scanner.py`)
 
+- **Lexical & Brand Impersonation Analysis (`analyze_url_structure`):** Inspects URL length, subdomain depth, special characters, IP-literal hosts, Punycode/IDN homographs, URL shorteners, suspicious phishing keywords, and Levenshtein/fuzzy brand impersonation against verified domains, producing an `authenticity_verdict` (`Likely genuine`, `Suspicious`, or `High risk`).
 - **SSRF Guard:** Blocks private, loopback, link-local, CGNAT, and reserved IP ranges, `.localhost`/`.local` hostnames, and non-standard ports before connecting.
 - **Asset & Redirect Handling:** Allows public redirects between the target host and its `www.` counterpart. Fetches external HTTPS stylesheets, scripts, fonts, and images directly with SSRF validation, and decompresses `gzip` and `deflate` asset responses (up to 4 MiB per asset).
 - **Security Header Grading:** Evaluates HSTS, CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy`.
@@ -71,13 +72,12 @@ Copy `.env.example` to `.env` for persistent local settings (never commit `.env`
 
 ---
 
-## File Analysis & ML Models (`pe_features.py`, `train_model.py`)
+## File Analysis & Behavioral Classification (`app.py`, `train_model.py`)
 
 - **Accepted Extensions:** `.exe`, `.dll`, `.bat`, `.ps1`, `.vbs`, `.js`, `.pdf`, `.zip`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.txt` (50 MiB max request size).
 - **Report Modes:**
-  - `ember_pe_static`: LightGBM prediction from 1,022 Win64 PE features (`ember_model.pkl`, trained on EMBER2024).
-  - `static_fallback`: Command/pattern matching in filename and first 16 MiB of content, plus behavioral Random Forest (`malware_model.pkl`).
-  - `dynamic_vm`: Live VirtualBox guest telemetry merged with PE evidence when available.
+  - `dynamic_vm`: Live VirtualBox guest before/after system scan (`behaviour_log.txt`) analyzed by the server's behavioral Random Forest (`malware_model.pkl`) and telemetry parser.
+  - `static_fallback`: Command/pattern matching in filename and first 16 MiB of content when VirtualBox detonation is unavailable or disabled.
 
 ---
 
@@ -102,8 +102,7 @@ Copy `.env.example` to `.env` for persistent local settings (never commit `.env`
 | `app.py` | Flask + Socket.IO server, CSRF/rate limiting, file upload, `/vm` queue routes, `system_impact` summary |
 | `url_scanner.py` | SSRF-guarded Playwright URL inspector, TLS & header grader, gzip/deflate asset fetcher |
 | `sandbox_controller.py` | VirtualBox `VBoxManage` controller, guest readiness/copyto/monitor, snapshot rollback verification |
-| `pe_features.py` | 1,022-feature Win64 PE extractor for EMBER2024 |
-| `train_model.py` | Training script for `malware_model.pkl` and `ember_model.pkl` |
+| `train_model.py` | Training script for `malware_model.pkl` |
 | `vm_queue.py`, `vm_worker.py`, `vm_keys.py` | Private VM job queue, local operator approval worker, and key management |
 | `templates/` & `static/` | Dashboard UI (`index.html`, `vm.html`, `review.js`, `vm.js`, `vm.css`) |
 | `tests/` | Unit, queue, browser preview, and JS privacy tests |
@@ -122,11 +121,10 @@ Run the Python test suite:
 - To include the offline Chromium browser test (`tests/test_preview_browser.py`), set `$env:TEST_PREVIEW_BROWSER = "1"`.
 - With Node.js 18+, run `node --test tests/test_review.js` for the brief and privacy export tests.
 
-To retrain models into temporary paths without overwriting the shipped `.pkl` files:
+To retrain the behavioral model into a temporary path without overwriting `malware_model.pkl`:
 
 ```powershell
 .\.venv\Scripts\python.exe train_model.py --skip-ember --model "$env:TEMP\behavior-check.pkl"
-.\.venv\Scripts\python.exe train_model.py --skip-behavioral --ember-zip "C:\ThreatSandbox\EMBER2024\Win64_train.zip" --ember-model "$env:TEMP\pe-check.pkl"
 ```
 
 ---

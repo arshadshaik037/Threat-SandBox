@@ -611,7 +611,7 @@ class ThreatSandboxTests(unittest.TestCase):
                 if guest_src.endswith("behavior_log.txt") and "ps_" not in guest_src:
                     with open(host_dst, "w", encoding="utf-8") as fh:
                         fh.write("[PROCESS-SPAWN] cmd.exe\n[SECURITY-ALERT] T1059\n")
-                elif guest_src.endswith("ps_behavior_log.txt"):
+                elif guest_src.endswith("behaviour_log.txt"):
                     with open(host_dst, "w", encoding="utf-8") as fh:
                         fh.write(f"[PROCESS-SPAWN] {os.path.basename(sample_path)} (PID: 345)\n"
                                  "[PROCESS-SPAWN] test.exe\n[BEHAVIORAL-SUMMARY-TOKENS] cmd.exe\n")
@@ -711,67 +711,6 @@ class ThreatSandboxTests(unittest.TestCase):
         )
         self.assertEqual(benign_pred, 0)
         self.assertEqual(mal_pred, 1)
-
-    def test_ember2024_pe_model_and_feature_extractor(self):
-        import numpy as np
-        import pe_features
-
-        self.assertIsNotNone(sandbox_app.ember_booster)
-        non_pe_vec, non_pe_summ = pe_features.extract_pe_features_from_bytes(b"plain text file")
-        self.assertIsNone(non_pe_vec)
-        self.assertFalse(non_pe_summ["is_pe"])
-
-        # Synthetic minimal EMBER record vectorization check
-        sample_vec = pe_features.vectorize_ember_record({
-            "histogram": [10] * 256,
-            "byteentropy": [5] * 256,
-            "strings": {"numstrings": 12, "avlength": 8.5, "printabledist": [1] * 96, "printables": 96, "entropy": 4.2, "string_counts": {"http": 1}},
-            "general": {"size": 4096, "entropy": 5.5, "is_pe": 1, "start_bytes": [77, 90, 144, 0]},
-            "header": {"coff": {"machine": "IMAGE_FILE_MACHINE_AMD64", "number_of_sections": 3, "characteristics": ["EXECUTABLE_IMAGE"]}, "optional": {"subsystem": "IMAGE_SUBSYSTEM_WINDOWS_CUI", "dll_characteristics": ["NX_COMPAT"]}, "dos": {"e_magic": 23117}},
-            "section": {"entry": ".text", "sections": [{"name": ".text", "size": 1024, "entropy": 5.2, "vsize": 1000, "size_ratio": 0.25, "vsize_ratio": 0.98, "props": ["CNT_CODE", "MEM_EXECUTE", "MEM_READ"]}], "overlay": {"size": 0, "size_ratio": 0.0, "entropy": 0.0}},
-            "imports": {"KERNEL32.dll": ["GetCurrentProcessId", "ExitProcess"]},
-            "exports": [],
-            "datadirectories": [{"has_relocs": 1, "has_dynamic_relocs": 0}],
-            "authenticode": {"num_certs": 1},
-            "pefilewarnings": [],
-            "richheader": [],
-        })
-        self.assertEqual(sample_vec.shape, (pe_features.FEATURE_DIM,))
-        self.assertEqual(sample_vec.dtype, np.float32)
-        self.assertTrue(np.all(np.isfinite(sample_vec)))
-        prob = float(sandbox_app.ember_booster.predict(sample_vec.reshape(1, -1))[0])
-        self.assertGreaterEqual(prob, 0.0)
-        self.assertLessEqual(prob, 1.0)
-
-        # If running on Windows with cmd.exe available, verify live PE extraction + EMBER2024 inference
-        cmd_exe = r"C:\Windows\System32\cmd.exe"
-        if os.path.exists(cmd_exe):
-            res = sandbox_app._classify_pe_artifact(cmd_exe)
-            self.assertIsNotNone(res)
-            self.assertTrue(res["is_pe"])
-            self.assertEqual(res["prediction"], "BENIGN")
-            self.assertEqual(res["label"], 0)
-
-    def test_upload_pe_binary_end_to_end_uses_ember2024_classifier(self):
-        cmd_exe = r"C:\Windows\System32\cmd.exe"
-        if not os.path.exists(cmd_exe):
-            self.skipTest("Windows cmd.exe not present")
-
-        with open(cmd_exe, "rb") as fh:
-            pe_bytes = fh.read()
-
-        with (
-            patch.object(sandbox_app, "STATIC_ONLY_ANALYSIS", False),
-            patch("sandbox_controller.detonate_file", return_value={
-                "executed": False, "report_path": None, "error": "Mocked offline VM"
-            }),
-        ):
-            result = self._upload_and_poll("cmd_copy.exe", pe_bytes)
-        self.assertEqual(result["analysis_mode"], "ember_pe_static")
-        self.assertEqual(result["classification"]["prediction"], "BENIGN")
-        self.assertEqual(result["classification"]["model_source"], "EMBER2024_Win64_LightGBM")
-        self.assertTrue(result["pe_analysis"]["is_pe"])
-
 
 if __name__ == "__main__":
     unittest.main()

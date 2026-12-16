@@ -1285,4 +1285,105 @@ async def _inspect_url(raw_url: str, emit_log=None) -> dict:
             "risk_color": risk_color,
             "risk_factors": risk_factors,
         },
+        "url_analysis": analyze_url_structure(final_url or raw_url),
+    }
+
+
+_URL_SHORTENERS = frozenset({
+    "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly",
+})
+_SUSPICIOUS_KEYWORDS = frozenset({
+    "verify", "login", "signin", "update", "urgent", "secure", "account", "password", "confirm", "wallet",
+})
+_VERIFIED_BRANDS = {
+    "google": "google.com",
+    "github": "github.com",
+    "microsoft": "microsoft.com",
+    "apple": "apple.com",
+    "amazon": "amazon.com",
+    "paypal": "paypal.com",
+    "netflix": "netflix.com",
+    "facebook": "facebook.com",
+    "instagram": "instagram.com",
+    "linkedin": "linkedin.com",
+    "dropbox": "dropbox.com",
+    "chase": "chase.com",
+}
+
+
+def _levenshtein(a: str, b: str) -> int:
+    if len(a) < len(b):
+        return _levenshtein(b, a)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a):
+        curr = [i + 1]
+        for j, cb in enumerate(b):
+            curr.append(min(prev[j + 1] + 1, curr[j] + 1, prev[j] + (ca != cb)))
+        prev = curr
+    return prev[-1]
+
+
+def analyze_url_structure(url: str) -> dict:
+    """Perform lexical, structural, and brand-impersonation analysis on a URL."""
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    parts = [p for p in host.split(".") if p]
+    reg_domain = ".".join(parts[-2:]) if len(parts) >= 2 else host
+    subdomain_count = max(0, len(parts) - 2)
+    special_chars = sum(1 for ch in url if ch in "@-_=?&%")
+    is_ip_host = False
+    try:
+        ipaddress.ip_address(host)
+        is_ip_host = True
+    except ValueError:
+        pass
+    is_punycode = "xn--" in host or any(ord(c) > 127 for c in host)
+    is_shortener = reg_domain in _URL_SHORTENERS
+    lower_url = url.lower()
+    keywords = sorted(kw for kw in _SUSPICIOUS_KEYWORDS if kw in lower_url)
+
+    impersonated = []
+    reg_label = reg_domain.split(".")[0] if reg_domain else ""
+    for brand, official in _VERIFIED_BRANDS.items():
+        if reg_domain == official or host.endswith("." + official):
+            continue
+        if brand in host or brand in parsed.path.lower():
+            impersonated.append(f"{brand} (outside {official})")
+        elif reg_label and abs(len(reg_label) - len(brand)) <= 2 and _levenshtein(reg_label, brand) == 1:
+            impersonated.append(f"{brand} lookalike ({reg_domain})")
+
+    risk_signals = []
+    if is_ip_host:
+        risk_signals.append("IP address used instead of domain name")
+    if is_punycode:
+        risk_signals.append("Punycode/IDN homograph indicator")
+    if is_shortener:
+        risk_signals.append("URL shortener service")
+    if subdomain_count >= 3:
+        risk_signals.append(f"Deep subdomain nesting ({subdomain_count})")
+    if keywords:
+        risk_signals.append(f"Suspicious keywords: {', '.join(keywords[:4])}")
+    if impersonated:
+        risk_signals.append(f"Possible brand impersonation: {', '.join(impersonated[:2])}")
+
+    verdict = "Likely genuine"
+    if impersonated or is_ip_host or is_punycode or len(risk_signals) >= 3:
+        verdict = "High risk"
+    elif risk_signals:
+        verdict = "Suspicious"
+
+    return {
+        "url_length": len(url),
+        "registered_domain": reg_domain,
+        "subdomain_count": subdomain_count,
+        "special_char_count": special_chars,
+        "is_ip_host": is_ip_host,
+        "is_punycode": is_punycode,
+        "is_shortener": is_shortener,
+        "suspicious_keywords": keywords,
+        "brand_impersonation": impersonated,
+        "risk_signals": risk_signals,
+        "authenticity_verdict": verdict,
     }

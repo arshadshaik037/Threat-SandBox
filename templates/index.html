@@ -1820,6 +1820,10 @@
                     <span class="telemetry-key">Report source</span>
                     <span class="telemetry-value" id="reportSource">Pending</span>
                   </div>
+                  <div class="telemetry-row">
+                    <span class="telemetry-key">System impact</span>
+                    <span class="telemetry-value" id="systemImpactSummary">Pending detonation</span>
+                  </div>
                 </div>
               </div>
 
@@ -2656,6 +2660,10 @@
         const modeLabel = modeLabels[data.analysis_mode] || 'Analysis unavailable';
         document.getElementById('detonationOriginPill').textContent = modeLabel.toUpperCase();
         document.getElementById('reportSource').textContent = modeLabel;
+        const impactEl = document.getElementById('systemImpactSummary');
+        if (impactEl) {
+          impactEl.textContent = data.system_impact || 'System impact summary unavailable.';
+        }
 
         const modelBadge = document.getElementById('modelSourceBadge');
         if (modelBadge) {

@@ -79,9 +79,41 @@ $logFile = '{safe_log}'
 $target = '{safe_target}'
 $sampleName = '{safe_name}'
 
-"INFO: Process monitor initialized for $sampleName" | Set-Content -Path $logFile -Encoding Ascii
+"INFO: Before/After system scan initialized for $sampleName" | Set-Content -Path $logFile -Encoding Ascii
+
+# 1. BEFORE snapshot: processes, user/temp files, Run registry keys, TCP connections
 $base = @{{}}
 Get-Process | ForEach-Object {{ $base[[int]$_.Id] = $_.Name }}
+
+$scanDirs = @("$env:USERPROFILE\\Desktop", "$env:TEMP", "$env:USERPROFILE\\AppData\\Local\\Temp") | Select-Object -Unique
+$beforeFiles = @{{}}
+foreach ($d in $scanDirs) {{
+    if (Test-Path $d) {{
+        Get-ChildItem -Path $d -File -ErrorAction SilentlyContinue | ForEach-Object {{
+            $beforeFiles[$_.FullName] = $_.LastWriteTimeUtc.Ticks
+        }}
+    }}
+}}
+
+$runKeys = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run')
+$beforeReg = @{{}}
+foreach ($rk in $runKeys) {{
+    if (Test-Path $rk) {{
+        $props = Get-ItemProperty -Path $rk -ErrorAction SilentlyContinue
+        if ($props) {{
+            $props.PSObject.Properties | Where-Object {{ $_.Name -notlike 'PS*' }} | ForEach-Object {{
+                $beforeReg["$rk\\$($_.Name)"] = [string]$_.Value
+            }}
+        }}
+    }}
+}}
+
+$beforeNet = @{{}}
+Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object {{ $_.RemoteAddress -and $_.RemoteAddress -ne '0.0.0.0' -and $_.RemoteAddress -ne '::' -and $_.RemoteAddress -ne '127.0.0.1' }} | ForEach-Object {{
+    $beforeNet["$($_.RemoteAddress):$($_.RemotePort)"] = $true
+}}
+
+# 2. Execute sample
 try {{
     $proc = Start-Process -FilePath $target -PassThru -ErrorAction Stop
     if (-not $proc) {{ exit 1 }}
@@ -92,6 +124,7 @@ try {{
     exit 1
 }}
 
+# 3. Monitor new processes for 15 seconds
 $spawned = New-Object System.Collections.Generic.List[string]
 $seen = @{{}}
 for ($i = 0; $i -lt 15; $i++) {{
@@ -108,6 +141,42 @@ for ($i = 0; $i -lt 15; $i++) {{
         }}
     }}
     Start-Sleep -Seconds 1
+}}
+
+# 4. AFTER snapshot: diff files, Run registry keys, TCP connections
+foreach ($d in $scanDirs) {{
+    if (Test-Path $d) {{
+        Get-ChildItem -Path $d -File -ErrorAction SilentlyContinue | ForEach-Object {{
+            $fp = $_.FullName
+            if ($fp -ne $logFile -and $fp -ne $target) {{
+                if (-not $beforeFiles.ContainsKey($fp) -or $beforeFiles[$fp] -ne $_.LastWriteTimeUtc.Ticks) {{
+                    "[FILE-MODIFIED] $fp" | Add-Content -Path $logFile -Encoding Ascii
+                }}
+            }}
+        }}
+    }}
+}}
+
+foreach ($rk in $runKeys) {{
+    if (Test-Path $rk) {{
+        $props = Get-ItemProperty -Path $rk -ErrorAction SilentlyContinue
+        if ($props) {{
+            $props.PSObject.Properties | Where-Object {{ $_.Name -notlike 'PS*' }} | ForEach-Object {{
+                $k = "$rk\\$($_.Name)"
+                $v = [string]$_.Value
+                if (-not $beforeReg.ContainsKey($k) -or $beforeReg[$k] -ne $v) {{
+                    "[REGISTRY-WRITE] $k = $v" | Add-Content -Path $logFile -Encoding Ascii
+                }}
+            }}
+        }}
+    }}
+}}
+
+Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object {{ $_.RemoteAddress -and $_.RemoteAddress -ne '0.0.0.0' -and $_.RemoteAddress -ne '::' -and $_.RemoteAddress -ne '127.0.0.1' }} | ForEach-Object {{
+    $ep = "$($_.RemoteAddress):$($_.RemotePort)"
+    if (-not $beforeNet.ContainsKey($ep)) {{
+        "[NETWORK-CONNECT] $ep" | Add-Content -Path $logFile -Encoding Ascii
+    }}
 }}
 
 if ($spawned.Count -gt 0) {{
@@ -366,7 +435,7 @@ def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
     guest_desktop = f"C:\\Users\\{GUEST_USER}\\Desktop"
     guest_target_path = f"{guest_desktop}\\{filename}"
     guest_agent_log_path = f"{guest_desktop}\\behavior_log.txt"
-    guest_ps_log_path = f"{guest_desktop}\\ps_behavior_log.txt"
+    guest_ps_log_path = f"{guest_desktop}\\behaviour_log.txt"
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     uploads_dir = os.path.abspath(

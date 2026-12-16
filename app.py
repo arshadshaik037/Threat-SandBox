@@ -18,7 +18,6 @@ from flask import Flask, jsonify, make_response, redirect, render_template, requ
 from flask_socketio import SocketIO
 from werkzeug.utils import secure_filename
 
-import pe_features
 import sandbox_controller
 import url_scanner
 from vm_queue import install_queue
@@ -94,26 +93,6 @@ try:
         logger.warning("ML model not found at %s.", MODEL_PATH)
 except Exception as exc:
     logger.warning("Failed to load malware_model.pkl: %s", exc)
-
-ember_booster = None
-ember_metadata = {}
-EMBER_MODEL_PATH = os.path.join(BASE_DIR, "ember_model.pkl")
-try:
-    if os.path.exists(EMBER_MODEL_PATH):
-        _ember_bundle = joblib.load(EMBER_MODEL_PATH)
-        ember_booster = lgb.Booster(model_str=_ember_bundle["booster_str"])
-        ember_metadata = _ember_bundle.get("metrics", {})
-        logger.info(
-            "EMBER2024 Win64 LightGBM PE model loaded from %s (%s training samples).",
-            EMBER_MODEL_PATH,
-            f"{ember_metadata.get('samples', 'unknown'):,}"
-            if isinstance(ember_metadata.get("samples"), int)
-            else "unknown",
-        )
-    else:
-        logger.warning("EMBER2024 PE model not found at %s.", EMBER_MODEL_PATH)
-except Exception as exc:
-    logger.warning("Failed to load ember_model.pkl: %s", exc)
 
 UPLOADS_DIR = os.path.abspath(
     os.environ.get("THREAT_SANDBOX_UPLOADS", os.path.join(BASE_DIR, "uploads"))
@@ -293,69 +272,6 @@ def _extract_static_indicators(file_path: str, safe_name: str) -> tuple[list[str
             tokens.append(token_rep)
             techniques.append(mitre_label)
     return tokens, techniques
-
-
-def _classify_pe_artifact(file_path: str) -> dict | None:
-    """Extract EMBER2024 PE features and run LightGBM classification for PE binaries."""
-    vec, summary = pe_features.extract_pe_features_from_file(file_path)
-    if vec is None or not summary.get("is_pe"):
-        return None
-
-    techniques: list[str] = []
-    if summary.get("high_entropy_sections"):
-        techniques.append(
-            "T1027 -- Obfuscated/High-Entropy PE Sections ("
-            + ", ".join(summary["high_entropy_sections"][:4])
-            + ")"
-        )
-    if summary.get("wx_sections"):
-        techniques.append(
-            "T1055 -- Writable + Executable (RWX) PE Sections ("
-            + ", ".join(summary["wx_sections"][:4])
-            + ")"
-        )
-    if summary.get("suspicious_apis"):
-        techniques.append(
-            "T1106 -- High-Risk Win32 API Imports ("
-            + ", ".join(summary["suspicious_apis"][:5])
-            + ")"
-        )
-
-    tokens: list[str] = [
-        f"arch:{summary.get('machine', 'unknown')}",
-        f"entropy:{summary.get('file_entropy', 0.0)}",
-        f"sections:{summary.get('num_sections', 0)}",
-        f"imports:{summary.get('num_import_funcs', 0)}",
-        "signed:yes" if summary.get("has_authenticode") else "signed:no",
-    ]
-    for api in summary.get("suspicious_apis", [])[:8]:
-        tokens.append(api)
-    for ind in summary.get("string_indicators", [])[:8]:
-        tokens.append(f"str:{ind}")
-
-    result: dict = {
-        "is_pe": True,
-        "summary": summary,
-        "techniques": techniques,
-        "tokens": tokens,
-        "prediction": "UNKNOWN",
-        "confidence": 0.0,
-        "mal_prob": None,
-        "label": None,
-    }
-
-    if ember_booster is not None:
-        mal_prob = float(ember_booster.predict(vec.reshape(1, -1))[0]) * 100.0
-        benign_prob = 100.0 - mal_prob
-        is_malicious = mal_prob >= 50.0
-        result.update({
-            "prediction": "MALICIOUS" if is_malicious else "BENIGN",
-            "confidence": round(mal_prob if is_malicious else benign_prob, 1),
-            "mal_prob": round(mal_prob, 2),
-            "label": 1 if is_malicious else 0,
-        })
-
-    return result
 
 
 @app.before_request
@@ -539,7 +455,6 @@ def index():
             is_https=is_https,
             static_only_analysis=STATIC_ONLY_ANALYSIS,
             vm_queue_enabled=VM_QUEUE_ENABLED,
-            pe_model_loaded=ember_booster is not None,
             behavior_model_loaded=ml_model is not None,
         )
     )
@@ -773,30 +688,6 @@ def handle_file_upload():
     def _run_background_detonation():
         stream_log = emit_status_log
 
-        # Pre-compute EMBER2024 PE static feature analysis when uploaded file is a PE binary
-        pe_analysis = None
-        try:
-            pe_analysis = _classify_pe_artifact(host_file_path)
-            if pe_analysis:
-                summ = pe_analysis["summary"]
-                stream_log(
-                    f"[*] PE Binary detected ({summ['machine']}, {summ['num_sections']} sections, "
-                    f"entropy {summ['file_entropy']}, {summ['num_import_funcs']} imports).",
-                    "info",
-                )
-                if pe_analysis["label"] == 1:
-                    stream_log(
-                        f"[CRITICAL] EMBER2024 LightGBM PE classifier: MALICIOUS ({pe_analysis['confidence']:.1f}% probability).",
-                        "error",
-                    )
-                elif pe_analysis["label"] == 0:
-                    stream_log(
-                        f"[SUCCESS] EMBER2024 LightGBM PE classifier: BENIGN ({pe_analysis['confidence']:.1f}% probability).",
-                        "success",
-                    )
-        except Exception as exc:
-            logger.warning("PE static analysis notice for '%s': %s", stored_name, exc)
-
         vm_result = {"executed": False, "report_path": None, "error": None}
         if STATIC_ONLY_ANALYSIS:
             stream_log(
@@ -832,9 +723,9 @@ def handle_file_upload():
         static_indicators_found = False
         static_check_failed = False
         if not log_data:
-            analysis_mode = "ember_pe_static" if (pe_analysis and pe_analysis.get("label") is not None) else "static_fallback"
+            analysis_mode = "static_fallback"
             stream_log(
-                "[*] Dynamic VM telemetry unavailable; running static indicator & PE ML analysis...",
+                "[*] Dynamic VM telemetry unavailable; running static indicator fallback...",
                 "info",
             )
             try:
@@ -842,29 +733,7 @@ def handle_file_upload():
                 if matched_tokens:
                     static_indicators_found = True
 
-                if pe_analysis:
-                    summ = pe_analysis["summary"]
-                    pe_alert_lines = [f"[SECURITY-ALERT] {t}" for t in pe_analysis["techniques"]]
-                    cmd_alert_lines = [f"[SECURITY-ALERT] {t}" for t in static_techniques]
-                    all_alerts = "\n".join(pe_alert_lines + cmd_alert_lines)
-                    combined_tokens = list(pe_analysis["tokens"]) + matched_tokens
-                    pe_header_block = (
-                        f"INFO: EMBER2024 Win64 LightGBM Static PE Analysis (VM telemetry unavailable)\n"
-                        f"INFO: Machine={summ['machine']} | Subsystem={summ['subsystem']} | "
-                        f"Sections={summ['num_sections']} | Entropy={summ['file_entropy']} | "
-                        f"Imports={summ['num_import_dlls']} DLLs ({summ['num_import_funcs']} APIs) | "
-                        f"Signed={summ['has_authenticode']} | Overlay={summ['overlay_size']} bytes\n"
-                        f"INFO: EMBER2024 Prediction={pe_analysis['prediction']} "
-                        f"(Confidence={pe_analysis['confidence']}%, MaliciousProb={pe_analysis['mal_prob']}%)\n"
-                    )
-                    log_data = (
-                        pe_header_block
-                        + (f"{all_alerts}\n" if all_alerts else "")
-                        + f"[BEHAVIORAL-SUMMARY-TOKENS] {' '.join(combined_tokens)}"
-                    )
-                    if pe_analysis["techniques"]:
-                        static_techniques = list(pe_analysis["techniques"]) + static_techniques
-                elif matched_tokens:
+                if matched_tokens:
                     joined_tokens = " ".join(matched_tokens)
                     alert_lines = "\n".join(f"[SECURITY-ALERT] {t}" for t in static_techniques)
                     log_data = (
@@ -888,21 +757,14 @@ def handle_file_upload():
                 logger.warning("Static pattern check failed for %s: %s", stored_name, exc)
                 log_data = "INFO: Static pattern check could not be completed."
 
-        # Classify extracted telemetry using EMBER2024 PE LightGBM and/or Behavioral Random Forest
+        # Classify extracted behavioral telemetry using Behavioral Random Forest
         classification_result = {
             "status": "completed",
             "prediction": "UNKNOWN",
             "confidence": 0.0,
             "model_source": "Unavailable",
         }
-        if analysis_mode == "ember_pe_static" and pe_analysis and pe_analysis.get("label") is not None:
-            classification_result = {
-                "prediction": pe_analysis["prediction"],
-                "confidence": pe_analysis["confidence"],
-                "label": pe_analysis["label"],
-                "model_source": "EMBER2024_Win64_LightGBM",
-            }
-        elif static_check_failed:
+        if static_check_failed:
             stream_log("Static checks failed. No verdict is available.", "warning")
         elif analysis_mode == "static_fallback" and not static_indicators_found:
             classification_result = {
@@ -958,27 +820,6 @@ def handle_file_upload():
                 logger.error("ML inference error for '%s': %s", stored_name, exc)
         elif not ml_model:
             stream_log("[WARNING] ML model unavailable; skipping automated classification.", "warning")
-
-        # In dynamic VM mode, also incorporate EMBER2024 PE static verdict if VM observed no malicious behavior
-        if (
-            analysis_mode == "dynamic_vm"
-            and pe_analysis
-            and pe_analysis.get("label") == 1
-            and classification_result.get("label") != 1
-            and float(pe_analysis.get("confidence", 0.0)) >= 70.0
-        ):
-            stream_log(
-                f"[WARNING] Dynamic VM behavior appeared quiet, but EMBER2024 PE classifier flagged MALICIOUS ({pe_analysis['confidence']:.1f}%).",
-                "warning",
-            )
-            classification_result = {
-                "prediction": "MALICIOUS",
-                "confidence": pe_analysis["confidence"],
-                "label": 1,
-                "model_source": "EMBER2024_Win64_LightGBM+VM",
-            }
-            if pe_analysis["techniques"]:
-                static_techniques = list(pe_analysis["techniques"]) + static_techniques
 
         telemetry_details = parse_behavioral_telemetry(log_data)
         if not telemetry_details["techniques"] and static_techniques:
@@ -1046,7 +887,6 @@ def handle_file_upload():
             "sha256": file_sha256,
             "size": file_size_bytes,
             "classification": classification_result,
-            "pe_analysis": pe_analysis["summary"] if pe_analysis else None,
             "telemetry": telemetry_details,
             "report_url": report_url,
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
