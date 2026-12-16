@@ -4,8 +4,9 @@
 Target Guest OS:   Windows 10 (64-bit)
 Target Hypervisor: Oracle VM VirtualBox 7.x
 
-This guide describes how to configure an isolated Windows 10 guest VM for
-automated binary detonation via `sandbox_controller.py`.
+Use a dedicated lab machine and a disposable Windows guest. The controller
+can power off the configured VM and discard changes since its snapshot.
+Keep the application in static mode while checking the setup.
 
 1. HOST PREREQUISITES
 --------------------------------------------------------------------------------
@@ -20,8 +21,10 @@ automated binary detonation via `sandbox_controller.py`.
 2. Type: Microsoft Windows -> Windows 10 (64-bit), Skip Unattended Installation
 3. Memory: 4096 MB (or 8192 MB if available), 2+ vCPUs, Standard BIOS
 4. Disk: 50 GB dynamically allocated VDI
-5. Network: Host-Only Adapter (recommended for isolated malware samples) or
-   Internal Network. Set Promiscuous Mode to Deny.
+5. Disable all network adapters or set them to Not Attached. Unchecking
+   Cable Connected alone leaves the controller configured. Remove shared
+   folders and disable clipboard sharing, file transfers and drag and drop.
+   The app refuses NAT, bridged, host-only and internal network attachments.
 
 3. WINDOWS 10 ACCOUNT & AUTO-LOGON
 --------------------------------------------------------------------------------
@@ -49,23 +52,47 @@ on logon (Startup folder or Task Scheduler). `sandbox_controller.py` merges both
 
 6. TAKING THE CLEAN SNAPSHOT
 --------------------------------------------------------------------------------
-1. Shut down the guest cleanly (`shutdown /s /t 0`).
+1. After the Guest Additions reboot, open Services in the Windows guest
+   and confirm that VBoxService is running. Verify that networking and
+   sharing are disabled. Use a clean, disposable desktop with no personal
+   data, open accounts or secrets. Either shut down before taking a
+   snapshot or take it while running to preserve the guest memory.
 2. Take the baseline snapshot (`VBOX_SNAPSHOT_NAME` defaults to `CleanState`):
    "C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" snapshot "Windows10Sandbox" take "CleanState"
-3. Verify:
+3. If an older CleanState already exists, preserve it. Take a new snapshot
+   named OfflineReady and set VBOX_SNAPSHOT_NAME=OfflineReady in .env.
+   Restoring a snapshot can bring back its old network settings.
+4. Verify:
    "C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" snapshot "Windows10Sandbox" list
 
 7. HOST .ENV & CONNECTIVITY CHECK
 --------------------------------------------------------------------------------
-Ensure `.env` matches your VM settings:
+When the lab is ready, set the following in the host's local .env file.
+Use a unique guest password. The controller skips the VM if it is missing.
+  THREAT_SANDBOX_VM_MODE=auto
   VBOX_VM_NAME=Windows10Sandbox
   VBOX_SNAPSHOT_NAME=CleanState
   VBOX_GUEST_USER=vboxuser
   VBOX_GUEST_PASS=YourConfiguredGuestPassword
 
-Verify dependencies on host:
-  pip install -r requirements.txt
-  playwright install chromium
+Follow the Windows setup in README.md for the host dependencies. If you set
+THREAT_SANDBOX_VM_MODE in PowerShell, that setting overrides .env. Restart
+the server after configuration changes. Test only with harmless fixtures
+and verify the guest returns to the baseline before the next run.
+
+If the report says E_ACCESSDENIED, check whether VirtualBox Manager can
+see the VM from the same Windows account that starts the local app.
+If Guest Additions does not become ready, confirm installation inside the
+guest. Having the installer ISO mounted alone does not start VBoxService.
+For the first submission, shut down the guest after taking the snapshot.
+When the snapshot contains memory, a successful rollback leaves the VM
+in Saved state. Subsequent jobs check the snapshot name, UUID, unmodified
+state and memory file before resuming. Other saved sessions and running
+VMs are left untouched. Do not delete the saved memory file.
+
+From the repository root, this read-only PowerShell check uses the same
+Python environment and VM settings as the dashboard. It does not boot a VM.
+  .\.venv\Scripts\python.exe -c "import sandbox_controller as v; print(v._offline_error(v._vm_info()) or 'VM preflight passed')"
 
 8. GUEST TELEMETRY AGENT SOURCE (agent.py)
 --------------------------------------------------------------------------------

@@ -1,7 +1,7 @@
-"""Shared EMBER2024-compatible static PE feature extraction and vectorization.
+"""Map EMBER2024 records and locally parsed PE files into the same feature order.
 
-Ensures 100% alignment between offline training on EMBER2024 JSONL archives
-and live inference on uploaded Windows PE (.exe / .dll) artifacts.
+The model uses this project's feature layout. The upstream record format and
+dataset are documented by Joyce et al. (2025), https://arxiv.org/abs/2506.05074.
 """
 
 from __future__ import annotations

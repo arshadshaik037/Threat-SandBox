@@ -1,6 +1,14 @@
 # Changelog
 
-All notable engineering changes to the Threat Sandbox project are recorded here.
+## 2026-12-13
+
+- Added browser-generated review briefs, an offline example and a JSON download that omits raw logs, filenames and full URLs.
+- Reported failed static checks and unfamiliar model input as inconclusive when no other classifier supplied a verdict.
+- Consolidated the Windows and tunnel instructions in the README and moved the report and deployment guides to [docs](docs/).
+- Documented how to interpret static findings, guest logs and the two model evaluations. Added dataset and browser asset credits.
+- Stopped writing a shared screenshot and a second copy of each VM report. Limited downloads to report and capture names.
+- Isolated test outputs in temporary directories and excluded local state from Git and Docker builds.
+- Removed the built-in guest password. Existing VM installations need a local `VBOX_GUEST_PASS`. The example configuration starts in static mode.
 
 ---
 

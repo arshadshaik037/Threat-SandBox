@@ -1,150 +1,141 @@
 # Threat Sandbox & Web Origin Inspector
 
-A security analysis web application built with Flask, Flask-SocketIO, Playwright, LightGBM, and scikit-learn. It combines web-origin reconnaissance with file analysis. Local installations can use Oracle VirtualBox for dynamic detonation when a Windows guest VM is configured; cloud deployments without that VM use static analysis only.
+Threat Sandbox is a Flask + Socket.IO security review dashboard for inspecting suspicious URLs and analyzing Windows files. It combines:
 
-**Live Railway site:** [https://threat-sandbox-production.up.railway.app](https://threat-sandbox-production.up.railway.app)
+1. **Web Origin Inspector** — opens an authorized public HTTPS/HTTP URL in a fresh headless Chromium context, validates every DNS/IP hop against SSRF, inspects TLS certificates, grades six HTTP security headers, inventories forms/scripts/permissions, and captures a 1280 × 800 viewport screenshot.
+2. **File Analyzer & ML Classifiers** — computes SHA-256 digests, extracts 1,022 PE features for an EMBER2024 Win64 LightGBM classifier, runs a Random Forest behavioral classifier, and summarizes findings in plain English.
+3. **VirtualBox Detonation & Private VM Queue** — optionally detonates Windows executables inside an isolated `Windows10Sandbox` VirtualBox guest (`CleanState` snapshot), collects guest process/behavior telemetry, restores the clean snapshot, and reports `system_impact` (what the file does to the system if run).
 
----
-
-## Core Capabilities
-
-1. **Web Origin & Security Header Inspector (`url_scanner.py`)**
-   - **SSRF Protection:** Validates URL length, scheme (`http`/`https` only), embedded credentials, permitted ports (`80`, `443`, `8000`, `8080`, `8443`, `8888`), blocked local/metadata hostnames, and resolved private/reserved IPv4/IPv6 CIDR blocks before launching Chromium and during Playwright subrequest interception.
-   - **TLS Certificate Verification:** Performs a verified TLS handshake (`CERT_REQUIRED` with hostname checking) alongside Playwright security metadata to distinguish trusted certificates from self-signed, expired, or mismatched certificates.
-   - **HTTP Security Header Grading:** Scores `Strict-Transport-Security`, `Content-Security-Policy`, `X-Frame-Options` (or `frame-ancestors`), `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy` on a 0–100 scale (`A+` through `F`).
-   - **DOM & Viewport Inspection:** Extracts form counts, password/card input indicators, external scripts/links, cookies, browser `navigator.permissions` states, and a desktop PNG viewport capture (`1280x800`).
-
-2. **Isolated Binary Detonation & Dual-Model ML Classification (`sandbox_controller.py`, `pe_features.py`, `app.py`, `train_model.py`)**
-   - **VirtualBox Automation:** Restores the configured VM (`Windows10Sandbox`) to a clean snapshot (`CleanState`), copies the uploaded artifact into the guest desktop via `VBoxManage guestcontrol`, executes it under process monitoring, retrieves both `agent.py` telemetry (`behavior_log.txt`) and PowerShell process-diff logs (`ps_behavior_log.txt`), and powers down/restores the VM afterward.
-   - **EMBER2024 Win64 PE Static Classifier (`ember_model.pkl`):** Extracts 1,022 EMBER2024-compatible PE features via `pe_features.py` (byte histogram, byte-entropy histogram, printable string distribution + 74 string indicators, COFF/Optional/DOS headers, section & overlay statistics, hashed DLL/API imports & exports, data directories, and authenticode/RichHeader metadata) and classifies Windows `.exe`/`.dll` binaries using a LightGBM booster trained on all 52 weekly shards (1,040,000 samples) of `EMBER2024` (`Win64_train.zip`).
-   - **Static Analysis Mode:** When VirtualBox execution is unavailable or does not return guest logs, PE binaries are classified via `ember_pe_static` (EMBER2024 LightGBM), while non-PE artifacts use `static_fallback` with boundary-matched suspicious command patterns mapped to MITRE ATT&CK identifiers. Static results do not claim runtime behavior was observed. Set `THREAT_SANDBOX_VM_MODE=static` for deployments without a VM; the Railway service uses this mode.
-   - **Behavioral Telemetry Classifier (`malware_model.pkl`):** Uses a `FeatureUnion` (`word` 1–2 n-grams + `char_wb` 3–5 n-grams) with a balanced `RandomForestClassifier` trained on `dataset.csv` for dynamic guest VM execution telemetry.
-
-3. **Web Dashboard & Application Defenses (`app.py`, `templates/index.html`)**
-   - Double-submit CSRF protection (`ts_csrf_token` cookie + `X-CSRF-Token` header) on `/upload-file` and `/api/analyze-url`.
-   - Thread-safe sliding-window per-IP rate limiting with RFC 6585 `429` and `Retry-After` headers.
-   - Trusted-proxy handling (`TRUST_PROXY` / `TRUSTED_PROXIES`) so `X-Forwarded-For` cannot be spoofed directly to bypass rate limits.
-   - Real-time Socket.IO terminal stream with REST fallback polling (`/api/detonation-result/<identifier>`).
+> **Documentation:** [Project Report](docs/PROJECT_REPORT.md) · [Railway Setup](docs/RAILWAY.md) · [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt) · [Private VM Queue](docs/VM_QUEUE.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
 ---
 
-## Project Layout
+## Review Brief & Client Output
 
-```text
-threat-sandbox/
-├── app.py                      # Flask + SocketIO server, upload validation, rate limiting, CSRF
-├── pe_features.py              # Shared EMBER2024-compatible Win64 PE feature extractor (1,022 dims)
-├── url_scanner.py              # SSRF guard, Playwright probe, TLS verifier, header grader
-├── sandbox_controller.py       # VirtualBox VBoxManage lifecycle and log extraction
-├── train_model.py              # EMBER2024 LightGBM + behavioral RF training & evaluation pipeline
-├── dataset.csv                 # Labeled behavioral telemetry dataset (155 rows)
-├── ember_model.pkl             # Serialized EMBER2024 Win64 LightGBM PE classifier (1.04M samples)
-├── malware_model.pkl           # Serialized behavioral TF-IDF + Random Forest pipeline
-├── requirements.txt            # Python dependencies
-├── .env.example                # Environment variable template
-├── templates/
-│   └── index.html              # Web UI dashboard
-├── static/
-│   ├── favicon.ico
-│   └── js/socket.io.min.js     # Bundled Socket.IO v4.0.1 client (MIT License)
-├── tests/
-│   └── test_app.py             # Automated unittest suite
-├── uploads/                    # Runtime artifacts (ignored by git except .gitkeep)
-├── start_live.bat              # Local server + Cloudflare Quick Tunnel launcher (Windows)
-├── stop_live.bat               # Shutdown script for server and cloudflared
-├── Dockerfile                  # Production container for Railway or another Docker host
-├── docker-entrypoint.sh        # Gunicorn startup and writable volume setup
-├── railway.json                # Railway health-check and restart configuration
-├── RAILWAY_DEPLOYMENT.md       # Railway setup, verification, and launch checklist
-├── VIRTUALBOX_SETUP_GUIDE.txt  # Guest VM setup instructions and agent.py source
-├── SITE_OPERATIONS_GUIDE.txt   # Local and tunnel operation instructions
-├── project report.md           # Technical project documentation
-├── THIRD_PARTY_NOTICES.md      # Open-source license attributions and references
-└── CHANGELOG.md                # Release history
-```
+Every completed review produces a structured brief:
+- **Observed:** Concrete response or file evidence (status codes, headers, SHA-256, spawned processes, or guest telemetry).
+- **Inferred:** How the header grader, static rules, or ML classifiers interpreted those observations.
+- **Still unknown:** Gaps that matter for the next decision (e.g., unexecuted dynamic behavior in static mode).
+- **`system_impact` (File Analysis):** A plain-English summary for the client explaining what the file does to the system if run (process spawns, file creations/modifications, registry changes, network connections, or guest disruption), or stating clearly when VirtualBox detonation did not run.
+
+**Download JSON** exports a sanitized brief (via `static/js/review.js`) containing hostname or SHA-256, timestamp, and brief, while omitting full URLs, query strings, filenames, raw logs, and screenshots.
 
 ---
 
-## Setup & Installation
+## Quick Start (Windows PowerShell)
 
-### Prerequisites
-- Python 3.10+
-- Playwright Chromium browser binaries (`playwright install chromium`)
-- Oracle VM VirtualBox 7.x (optional, required only for dynamic VM detonation)
+Use Python 3.10 or 3.11 in the repository root. Both trained models (`ember_model.pkl` and `malware_model.pkl`) are included.
 
-### Local Installation (Windows PowerShell)
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-playwright install chromium
-copy .env.example .env
-```
-
-Generate a random Flask secret key and set `THREAT_SANDBOX_SECRET` in `.env`:
-```powershell
-python -c "import secrets; print(secrets.token_hex(32))"
-```
-
-### Running the Application
-```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+$env:THREAT_SANDBOX_VM_MODE = "static"
 .\.venv\Scripts\python.exe app.py
 ```
-Open `http://127.0.0.1:5000` in a browser.
 
-### Hosting on Railway
+Open `http://127.0.0.1:5000`. Verify health from another PowerShell window:
 
-The production site is deployed at [threat-sandbox-production.up.railway.app](https://threat-sandbox-production.up.railway.app). Railway builds the root `Dockerfile`, runs Gunicorn with Socket.IO and Playwright Chromium, and mounts a persistent volume at `/data`. The service is configured for one replica because rate limits and background result polling use in-process state.
-
-Railway variables required by this deployment:
-
-| Variable | Railway value |
-|---|---|
-| `THREAT_SANDBOX_SECRET` | Random secret of at least 32 characters; keep it in Railway Variables, never in Git. |
-| `THREAT_SANDBOX_UPLOADS` | `/data/uploads` |
-| `THREAT_SANDBOX_VM_MODE` | `static` |
-| `TRUST_PROXY` | `true` |
-
-Railway supplies `PORT`. The service listens on `0.0.0.0:$PORT`, stores reports and screenshots under `/data/uploads`, and exposes `/healthz` for its deployment check. Railway does not host the local `Windows10Sandbox` VM, so cloud uploads are **not executed**; they receive static analysis only.
-
-To deploy later changes from this checkout, install the Railway CLI, authenticate, link the existing `threat-sandbox` project and production environment, then run `railway up`. This is a CLI-upload deployment; it does not automatically deploy commits from GitHub. See [RAILWAY_DEPLOYMENT.md](RAILWAY_DEPLOYMENT.md) for setup, verification, rollback, and storage details.
-
-The live site is public and has no user accounts. CSRF protection is not authentication: anyone can request scans or upload files. Current per-IP limits are 10 uploads/minute, 20 REST URL scans/minute, and 15 Socket.IO URL scans/minute. Add authentication or an edge challenge before broadly sharing the site; review [RAILWAY_DEPLOYMENT.md](RAILWAY_DEPLOYMENT.md) for launch controls.
-
-Railway warns that `railway.json` configuration-as-code is deprecated. Migrate it to Railway Infrastructure as Code before January 1, 2027.
-
-### Retraining the Models
 ```powershell
-# Retrain both behavioral RF and EMBER2024 Win64 LightGBM models:
-.\.venv\Scripts\python.exe train_model.py --ember-zip C:\ThreatSandbox\EMBER2024\Win64_train.zip
-
-# Or retrain only the behavioral RF model:
-.\.venv\Scripts\python.exe train_model.py --skip-ember
+Invoke-RestMethod http://127.0.0.1:5000/healthz
 ```
 
-### Running Tests
+Expected status: `ok`.
+
+---
+
+## Environment Variables & Configuration
+
+Copy `.env.example` to `.env` for persistent local settings (never commit `.env` or credentials).
+
+| Variable | Purpose | Default / Notes |
+| --- | --- | --- |
+| `THREAT_SANDBOX_SECRET` | Flask session & CSRF signing key | Set a 32+ char random hex string in production |
+| `THREAT_SANDBOX_VM_MODE` | `static` (skip VM) or `auto` (use VirtualBox) | `static` in hosted/tunnel modes |
+| `THREAT_SANDBOX_UPLOADS` | Directory for uploaded samples, reports, and screenshots | `uploads/` |
+| `THREAT_SANDBOX_PROXY_HOSTS` | Comma-separated public hostnames allowed via local proxy | Empty (direct inspection) |
+| `HTTPS_PROXY` | Local HTTP proxy (`http://127.0.0.1:<port>`) for managed networks | Empty |
+| `VBOX_VM_NAME` | VirtualBox VM name | `Windows10Sandbox` |
+| `VBOX_SNAPSHOT_NAME` | Clean snapshot name restored before/after detonation | `CleanState` |
+| `VBOX_GUEST_USER` | Windows guest username for `VBoxManage guestcontrol` | `vboxuser` |
+| `VBOX_GUEST_PASS` | Windows guest password | Required for `auto` mode |
+
+---
+
+## Web Origin Inspector (`url_scanner.py`)
+
+- **SSRF Guard:** Blocks private, loopback, link-local, CGNAT, and reserved IP ranges, `.localhost`/`.local` hostnames, and non-standard ports before connecting.
+- **Asset & Redirect Handling:** Allows public redirects between the target host and its `www.` counterpart. Fetches external HTTPS stylesheets, scripts, fonts, and images directly with SSRF validation, and decompresses `gzip` and `deflate` asset responses (up to 4 MiB per asset).
+- **Security Header Grading:** Evaluates HSTS, CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy`.
+- **Proxy Preview Mode:** When `THREAT_SANDBOX_PROXY_HOSTS` and `HTTPS_PROXY` are configured, labels previews **UNVERIFIED** because origin TLS cannot be independently confirmed.
+
+---
+
+## File Analysis & ML Models (`pe_features.py`, `train_model.py`)
+
+- **Accepted Extensions:** `.exe`, `.dll`, `.bat`, `.ps1`, `.vbs`, `.js`, `.pdf`, `.zip`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.txt` (50 MiB max request size).
+- **Report Modes:**
+  - `ember_pe_static`: LightGBM prediction from 1,022 Win64 PE features (`ember_model.pkl`, trained on EMBER2024).
+  - `static_fallback`: Command/pattern matching in filename and first 16 MiB of content, plus behavioral Random Forest (`malware_model.pkl`).
+  - `dynamic_vm`: Live VirtualBox guest telemetry merged with PE evidence when available.
+
+---
+
+## VirtualBox Detonation & Private VM Queue
+
+### Local Dashboard (`auto` mode)
+1. Configure `Windows10Sandbox` with Guest Additions and a `CleanState` snapshot (see [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt)).
+2. Set `THREAT_SANDBOX_VM_MODE=auto` and `VBOX_GUEST_PASS` in `.env`.
+3. Run `.\start_local.bat --check` for a read-only preflight check, or `.\start_local.bat` to launch the local dashboard on `http://127.0.0.1:5050`.
+4. `sandbox_controller.py` restores `CleanState`, boots the VM headless, waits for Guest Additions, copies the sample with retry handling, executes the guest monitor script, collects behavioral logs, and verifies snapshot rollback.
+
+### Hosted / Railway + Local Worker (`/vm`)
+- The hosted Railway upload form runs in `static` mode.
+- For an approved guest run, open `/vm` (see [VM Queue Docs](docs/VM_QUEUE.md)). The browser submits a SHA-256 digest and file size; the Windows operator runs `.\start_worker.bat` (`vm_worker.py`) locally, selects the matching `.exe`, and approves the job.
+
+---
+
+## Project Structure
+
+| File / Directory | Responsibility |
+| --- | --- |
+| `app.py` | Flask + Socket.IO server, CSRF/rate limiting, file upload, `/vm` queue routes, `system_impact` summary |
+| `url_scanner.py` | SSRF-guarded Playwright URL inspector, TLS & header grader, gzip/deflate asset fetcher |
+| `sandbox_controller.py` | VirtualBox `VBoxManage` controller, guest readiness/copyto/monitor, snapshot rollback verification |
+| `pe_features.py` | 1,022-feature Win64 PE extractor for EMBER2024 |
+| `train_model.py` | Training script for `malware_model.pkl` and `ember_model.pkl` |
+| `vm_queue.py`, `vm_worker.py`, `vm_keys.py` | Private VM job queue, local operator approval worker, and key management |
+| `templates/` & `static/` | Dashboard UI (`index.html`, `vm.html`, `review.js`, `vm.js`, `vm.css`) |
+| `tests/` | Unit, queue, browser preview, and JS privacy tests |
+| `docs/` | Detailed architecture, Railway, VirtualBox, and VM queue documentation |
+
+---
+
+## Testing & Model Training
+
+Run the Python test suite:
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
----
+- To include the offline Chromium browser test (`tests/test_preview_browser.py`), set `$env:TEST_PREVIEW_BROWSER = "1"`.
+- With Node.js 18+, run `node --test tests/test_review.js` for the brief and privacy export tests.
 
-## API & WebSocket Endpoints
+To retrain models into temporary paths without overwriting the shipped `.pkl` files:
 
-| Endpoint / Event | Method / Transport | Protection | Purpose |
-|---|---|---|---|
-| `/` | `GET` HTTP | Security headers | Serves dashboard and sets `ts_csrf_token` cookie |
-| `/upload-file` | `POST` HTTP | CSRF + 10 req/min limit | Validates extension/size, hashes file, runs detonation/fallback |
-| `/api/detonation-result/<id>` | `GET` HTTP | Bounded cache lookup | Polls status by stored filename or SHA-256 |
-| `/api/analyze-url` | `POST` HTTP | CSRF + SSRF guard + 20 req/min limit | Executes synchronous URL inspection |
-| `/healthz` | `GET` HTTP | Security headers | Hosting-platform readiness check |
-| `/uploads/<filename>` | `GET` HTTP | `.png`/`.txt` allowlist + 60 req/min limit | Serves generated screenshots and telemetry reports |
-| `start_url_scan` / `analyze_url` | Socket.IO | SSRF guard + 15 req/min limit | Triggers asynchronous URL inspection |
+```powershell
+.\.venv\Scripts\python.exe train_model.py --skip-ember --model "$env:TEMP\behavior-check.pkl"
+.\.venv\Scripts\python.exe train_model.py --skip-behavioral --ember-zip "C:\ThreatSandbox\EMBER2024\Win64_train.zip" --ember-model "$env:TEMP\pe-check.pkl"
+```
 
 ---
 
-## Third-Party Attributions & Disclaimer
+## Storage, Access & Deployment
 
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for license details covering Flask, Werkzeug, Flask-SocketIO, Socket.IO client (`v4.0.1`, MIT), Playwright, scikit-learn, pandas, joblib, numpy, python-dotenv, Oracle VirtualBox, and MITRE ATT&CK identifiers.
+- **Storage:** `uploads/` is created on demand. Submitted files, reports, and screenshots remain on disk until removed. Results and rate limits live in process memory (keep 1 worker / 1 replica).
+- **Access Control:** There is no user account system. Anyone with dashboard access can submit scans, and anyone with a report/screenshot URL can read that artifact. Restrict access before sharing.
+- **Railway:** Built via `Dockerfile` and `railway.json` with `/healthz` healthcheck (see [Railway Setup](docs/RAILWAY.md)).
+- **Windows Quick Tunnel:** `start_live.bat` / `stop_live.bat` launch static mode with `%LOCALAPPDATA%\cloudflared.exe` on port 5000.
 
-This software is intended strictly for educational study, defensive web-posture auditing, and authorized malware analysis in isolated environments.
+Use this project for authorized defensive security reviews only.

@@ -1,6 +1,10 @@
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 *$py.class
 *.so
 .Python
@@ -31,8 +35,8 @@ env/
 
 # Environments and Secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.pem
 *.key
 
@@ -43,8 +47,12 @@ env/
 *.swo
 
 # Threat Sandbox Runtime & Storage
-uploads/*
-!uploads/.gitkeep
+/uploads/
+*.sqlite3
+*.sqlite3-*
+/.threat-sandbox-live-pids
+/.github/modernize/.runtime/
+Win64_train.zip
 *.log
 url_capture_*.png
 

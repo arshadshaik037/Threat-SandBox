@@ -5,6 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     APP_ENV=production \
     PORT=8080 \
     HOST=0.0.0.0 \
+    THREAT_SANDBOX_VM_MODE=static \
+    VM_QUEUE_DB=/data/vm-queue/jobs.sqlite3 \
     THREAT_SANDBOX_UPLOADS=/data/uploads \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 

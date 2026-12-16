@@ -10,6 +10,8 @@ echo ================================================================
 set "PYTHON=%CD%\.venv\Scripts\python.exe"
 set "CLOUDFLARED=%LOCALAPPDATA%\cloudflared.exe"
 set "PID_FILE=%CD%\.threat-sandbox-live-pids"
+rem This launcher exposes the dashboard through a public tunnel.
+set "THREAT_SANDBOX_VM_MODE=static"
 
 if not exist "%PYTHON%" (
     echo [ERROR] Project Python environment not found: "%PYTHON%"
@@ -30,9 +32,9 @@ if errorlevel 1 (
     exit /b 1
 )
 
-"%PYTHON%" -c "from playwright.sync_api import sync_playwright; import os; p=sync_playwright().start(); ok=os.path.isfile(p.chromium.executable_path); p.stop(); raise SystemExit(0 if ok else 1)" >nul 2>&1
+"%PYTHON%" -c "from playwright.sync_api import sync_playwright; from url_scanner import _chromium_options; p=sync_playwright().start(); b=p.chromium.launch(**_chromium_options(p.chromium.executable_path)); b.close(); p.stop()" >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] Playwright Chromium is not installed.
+    echo [ERROR] Playwright Chromium could not start.
     echo Run: "%PYTHON%" -m playwright install chromium
     exit /b 1
 )

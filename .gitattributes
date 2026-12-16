@@ -1,0 +1,3 @@
+# Linux executes the entrypoint even when the checkout is on Windows.
+*.sh text eol=lf
+*.bat text eol=crlf

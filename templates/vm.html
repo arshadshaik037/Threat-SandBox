@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Private VM queue · Threat Sandbox</title>
+  <link rel="stylesheet" href="/static/vm.css?v=2">
+  <script defer src="/static/js/vm.js?v=2"></script>
+</head>
+<body>
+  <main>
+    <nav><a href="/">← Threat Sandbox</a><button id="lock" class="secondary" hidden>Lock queue</button></nav>
+    <header>
+      <small>VIRTUALBOX &nbsp; / &nbsp; OPERATOR ACCESS</small>
+      <h1>Private VM queue</h1>
+      <p>Request a Windows guest analysis. Your browser sends the file’s SHA-256 and size.
+      The executable stays on the Windows host. Every run requires approval there.</p>
+    </header>
+    <form id="login" class="panel" autocomplete="off">
+      <label for="key">Operator key</label>
+      <div class="row">
+        <input id="key" type="password" required autocomplete="off" spellcheck="false" maxlength="43">
+        <button>Unlock queue</button>
+      </div>
+      <p>This tab holds the key in memory until you lock the queue or leave the page.</p>
+    </form>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="jobs" hidden>
+      <section class="panel monitor" aria-label="Sandbox infrastructure">
+        <div class="row">
+          <h2>Sandbox infrastructure</h2>
+          <strong id="workerState" role="status"></strong>
+        </div>
+        <p>Oracle VirtualBox &middot; Windows guest &middot; Authenticated HTTPS</p>
+        <div class="metrics">
+          <div>Pending<b id="queued">0</b></div>
+          <div>Processing<b id="running">0</b></div>
+          <div>Completed<b id="completed">0</b></div>
+          <div>Review<b id="review">0</b></div>
+        </div>
+        <p id="lastSeen"></p>
+        <p id="workerHint"></p>
+      </section>
+      <form class="panel" id="submit">
+        <label for="sample">Windows executable · up to 50 MiB</label>
+        <div class="row">
+          <input type="file" id="sample" accept=".exe" required>
+          <button>Request analysis</button>
+        </div>
+        <p>Open <code>start_worker.bat</code> on your Windows host. Select the same file there
+        and compare the job ID and hash before approving. Pending requests expire in one hour.</p>
+      </form>
+      <div class="row"><h2>Recent requests</h2><button id="refresh" class="secondary">Refresh</button></div>
+      <div id="history"></div>
+    </section>
+  </main>
+</body>
+</html>

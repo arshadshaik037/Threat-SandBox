@@ -1,6 +1,9 @@
 """Web origin reconnaissance, TLS auditing, security header grading, and SSRF guard."""
 
+import asyncio
 from datetime import datetime, timezone
+import http.client
+from pathlib import Path
 from http import HTTPStatus
 import ipaddress
 import logging
@@ -9,8 +12,9 @@ import re
 import socket
 import ssl
 import urllib.parse
+import uuid
 
-from playwright.sync_api import sync_playwright
+from playwright.async_api import Error as BrowserError, TimeoutError as BrowserTimeout, async_playwright
 
 logger = logging.getLogger("threat_sandbox.url_scanner")
 
@@ -117,7 +121,12 @@ def validate_url_for_ssrf(raw_url: str) -> dict:
             "resolved_ips": [],
         }
 
-    parsed = urllib.parse.urlparse(url if "://" in url else f"https://{url}")
+    try:
+        parsed = urllib.parse.urlparse(url if "://" in url else f"https://{url}")
+        if "\\" in url or not parsed.hostname:
+            raise ValueError()
+    except ValueError:
+        return {"valid": False, "reason": "Malformed URL.", "resolved_ips": []}
     scheme = parsed.scheme.lower()
     if scheme in _FORBIDDEN_SCHEMES:
         logger.warning("[SSRF-GUARD] Forbidden scheme rejected: %s", scheme)
@@ -167,7 +176,7 @@ def validate_url_for_ssrf(raw_url: str) -> dict:
         }
 
     try:
-        port = parsed.port or (443 if scheme == "https" else 80)
+        port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
     except ValueError:
         return {"valid": False, "reason": "Invalid port specified in URL.", "resolved_ips": []}
 
@@ -210,7 +219,7 @@ def parse_target_url(raw_url: str) -> dict:
     url = raw_url.strip()
     if not url:
         raise ValueError("URL cannot be empty.")
-    if not url.startswith("http://") and not url.startswith("https://"):
+    if not url.lower().startswith(("http://", "https://")):
         url = "https://" + url
 
     parsed = urllib.parse.urlparse(url)
@@ -289,14 +298,14 @@ def _parse_asn1_time(time_str: str) -> datetime | None:
     return None
 
 
-def get_ssl_cert_details(hostname: str, port: int = 443) -> dict:
+def get_ssl_cert_details(hostname: str, port: int = 443, *, address: str | None = None) -> dict:
     """Verify TLS certificate chain and extract cipher, protocol, and validity metadata."""
     verified_ctx = ssl.create_default_context()
     verified_ctx.check_hostname = True
     verified_ctx.verify_mode = ssl.CERT_REQUIRED
 
     try:
-        with socket.create_connection((hostname, port), timeout=6) as sock:
+        with socket.create_connection((address or hostname, port), timeout=6) as sock:
             with verified_ctx.wrap_socket(sock, server_hostname=hostname) as ssock:
                 cert = ssock.getpeercert(binary_form=False) or {}
                 cipher = ssock.cipher()
@@ -330,7 +339,7 @@ def get_ssl_cert_details(hostname: str, port: int = 443) -> dict:
     unverified_ctx.check_hostname = False
     unverified_ctx.verify_mode = ssl.CERT_NONE
     try:
-        with socket.create_connection((hostname, port), timeout=6) as sock:
+        with socket.create_connection((address or hostname, port), timeout=6) as sock:
             with unverified_ctx.wrap_socket(sock, server_hostname=hostname) as ssock:
                 cipher = ssock.cipher()
                 tls_version = ssock.version()
@@ -630,7 +639,142 @@ def _build_ssl_report(
     }
 
 
+_ASSET_TYPES = frozenset({"stylesheet", "image", "font", "script"})
+_ASSET_HEADERS = frozenset({
+    "content-type", "access-control-allow-origin", "cross-origin-resource-policy",
+    "timing-allow-origin", "x-content-type-options",
+})
+_ASSET_LIMIT = 4 * 1024 * 1024
+
+
+def _public_asset(url: str, tls: ssl.SSLContext) -> tuple[dict, bytes]:
+    """Fetch one HTTPS asset with no cookies, ambient proxies or automatic redirects."""
+    parsed = urllib.parse.urlsplit(url)
+    if (parsed.scheme != "https" or parsed.port not in (None, 443)
+            or not parsed.hostname or parsed.username is not None or "\\" in url):
+        raise ValueError("Invalid asset origin")
+    check = validate_url_for_ssrf(url)
+    if not check["valid"] or not check["resolved_ips"]:
+        raise ValueError("Asset origin did not pass address validation")
+    addresses = [ipaddress.ip_address(raw) for raw in check["resolved_ips"]]
+    if any(not ip.is_global or _is_private_ip(str(ip)) for ip in addresses):
+        raise ValueError("Non-public asset address")
+    ip = min(addresses, key=lambda addr: addr.version)
+    # Connect to the numeric address only. Keep the DNS name for Host, SNI and certificate checks.
+    host = parsed.hostname.encode("idna").decode("ascii")
+    path = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+    conn = http.client.HTTPSConnection(host, 443, timeout=4, context=tls)
+    try:
+        with socket.create_connection((str(ip), 443), timeout=4) as sock:
+            conn.sock = tls.wrap_socket(sock, server_hostname=host)
+            conn.request("GET", path, headers={"Accept-Encoding": "identity"})
+            response = conn.getresponse()
+            encoding = (response.getheader("Content-Encoding") or "identity").strip().lower()
+            if response.status != 200 or encoding not in ("identity", "gzip", "deflate"):
+                raise ValueError("Unsupported asset response")
+            body = response.read(_ASSET_LIMIT + 1)
+            if len(body) > _ASSET_LIMIT:
+                raise ValueError("Asset is too large")
+            if encoding == "gzip":
+                import gzip as _gzip
+                body = _gzip.decompress(body)
+            elif encoding == "deflate":
+                import zlib as _zlib
+                body = _zlib.decompress(body)
+            if len(body) > _ASSET_LIMIT:
+                raise ValueError("Asset is too large")
+            headers = {k.lower(): v for k, v in response.getheaders() if k.lower() in _ASSET_HEADERS}
+            return headers, body
+    finally:
+        conn.close()
+
+
+def _chromium_options(executable_path: str) -> dict:
+    """Use only the expected Playwright revision when Windows redirects LocalAppData."""
+    if os.name != "nt" or os.getenv("PLAYWRIGHT_BROWSERS_PATH") or os.path.isfile(executable_path):
+        return {}
+    browser = Path(executable_path)
+    cache = Path.home() / "AppData" / "Local" / "ms-playwright"
+    revision = browser.parent.parent.name
+    if re.fullmatch(r"chromium-\d+", revision):
+        candidate = cache / revision / browser.parent.name / browser.name
+        if candidate.is_file():
+            return {"executable_path": str(candidate)}
+    return {}
+
+
+def _browser_pins(host: str, ips: list[str]) -> dict[str, str]:
+    """Pin the submitted host and, if public, its conventional www redirect destination."""
+    def preferred(addresses):
+        return str(min(map(ipaddress.ip_address, addresses), key=lambda ip: ip.version))
+
+    pins = {host: preferred(ips)}
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        alias = host[4:] if host.startswith("www.") else "www." + host
+        if "." in alias and len(alias) <= 253:
+            check = validate_url_for_ssrf(f"https://{alias}/")
+            if check["valid"] and check.get("resolved_ips"):
+                pins[alias] = preferred(check["resolved_ips"])
+    return pins
+
+
+def _preview_proxy(hostname: str) -> int | None:
+    """Only use an operator-approved loopback proxy for explicitly named sites."""
+    allowed = {s.strip().lower() for s in os.getenv("THREAT_SANDBOX_PROXY_HOSTS", "").split(",")}
+    if hostname not in allowed:
+        return None
+    proxy = urllib.parse.urlsplit(os.getenv("HTTPS_PROXY", ""))
+    if (proxy.scheme != "http" or proxy.hostname != "127.0.0.1" or not proxy.port
+            or proxy.username is not None or proxy.path not in ("", "/") or proxy.query or proxy.fragment):
+        raise ValueError("Expected a local HTTP proxy with an explicit port.")
+    return proxy.port
+
+
+def _allowed_hop(url: str, pins: dict[str, str], *, proxy_mode: bool = False) -> bool:
+    """Check browser-canonical HTTP targets against this scan's fixed resolver map."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return (
+            parts.scheme in ("http", "https") and parts.hostname in pins
+            and (not proxy_mode or (parts.scheme == "https" and parts.port in (None, 443)))
+            and parts.username is None and (parts.port is None or parts.port in _PERMITTED_PORTS)
+            and "\\" not in url and len(url) <= _MAX_URL_LENGTH
+        )
+    except ValueError:
+        return False
+
+
+async def _guard_redirects(context, page, pins, *, proxy_mode=False):
+    # Playwright route handlers only receive the first request of a redirect chain.
+    # Pause redirected requests in Chromium before the network stack sends them.
+    session = await context.new_cdp_session(page)
+
+    async def check_hop(event):
+        params = {"requestId": event["requestId"]}
+        blocked = event.get("redirectedRequestId") and not _allowed_hop(
+            event["request"]["url"], pins, proxy_mode=proxy_mode
+        )
+        try:
+            if blocked:
+                await session.send("Fetch.failRequest", {**params, "errorReason": "BlockedByClient"})
+            else:
+                await session.send("Fetch.continueRequest", params)
+        except BrowserError:
+            if not page.is_closed():
+                await context.close()
+
+    session.on("Fetch.requestPaused", check_hop)
+    await session.send("Fetch.enable", {"patterns": [{"urlPattern": "http*://*", "requestStage": "Request"}]})
+
+
 def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
+    """Synchronous entry point for the Flask request and Socket.IO workers."""
+    return asyncio.run(_inspect_url(raw_url, emit_log))
+
+
+async def _inspect_url(raw_url: str, emit_log=None) -> dict:
     """Run SSRF-guarded Playwright reconnaissance, TLS verification, and header grading."""
 
     def log(msg: str, level: str = "info") -> None:
@@ -674,19 +818,32 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
-    # Pin Chromium's resolver to the address set already checked by the SSRF guard.
-    # Requests to other hostnames are blocked below, preventing a second DNS lookup
-    # from rebinding the requested host to a private address.
+    # Match the browser's canonical hostname. Never put untrusted resolver syntax in a flag.
     try:
-        is_ip_literal = ipaddress.ip_address(hostname) is not None
+        ascii_host = hostname.encode("idna").decode("ascii")
+        if not re.fullmatch(r"[a-zA-Z0-9._:-]+", ascii_host):
+            raise ValueError()
+        pins = _browser_pins(ascii_host, pinned_ips)
+    except (UnicodeError, ValueError):
+        return {"status": "error", "message": "Invalid target hostname."}
+    try:
+        proxy_port = _preview_proxy(ascii_host)
     except ValueError:
-        is_ip_literal = False
-    resolver_rules = ", ".join(
-        f"MAP {hostname} {ip}" for ip in pinned_ips
-    ) if not is_ip_literal else ""
-    if resolver_rules:
-        resolver_rules += ", "
-    resolver_rules += "EXCLUDE localhost"
+        return {"status": "error", "message": "Check the trusted HTTPS_PROXY configuration on the server."}
+    proxy_mode = proxy_port is not None
+    if proxy_mode:
+        # The proxy resolves the upstream name. Restrict it to a trusted exact host,
+        # verified HTTPS, and no external requests or direct asset downloads.
+        pins = {ascii_host: pins[ascii_host]}
+        if not _allowed_hop(target_url, pins, proxy_mode=True):
+            return {"status": "error", "message": "Proxy previews require HTTPS on port 443."}
+    # Chromium also applies its resolver rules when connecting to its own proxy.
+    # The URL checks above still reject loopback targets and redirected requests.
+    rules = ["EXCLUDE 127.0.0.1"] if proxy_mode else []
+    for name, address in pins.items():
+        mapped = f"[{address}]" if ":" in address else address
+        rules.append(f"MAP {name} {mapped}" if ":" not in name else f"EXCLUDE [{name}]")
+    resolver_rules = ", ".join([*rules, "MAP * ~NOTFOUND"])
 
     log(f"Initiating reconnaissance on target: {target_url}", "info")
     log(f"Extracted primary origin: {origin} ({hostname}:{port})", "info")
@@ -704,10 +861,7 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
         os.environ.get("THREAT_SANDBOX_UPLOADS", os.path.join(base_dir, "uploads"))
     )
     os.makedirs(uploads_dir, exist_ok=True)
-    timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-    screenshot_rel = f"url_capture_{timestamp_str}.png"
-    screenshot_path = os.path.join(uploads_dir, screenshot_rel)
-    latest_screenshot_path = os.path.join(uploads_dir, "url_capture_latest.png")
+    screenshot_rel = None
 
     redirect_chain = []
     response_headers = {}
@@ -720,60 +874,78 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
     final_url = target_url
     page_title = "Untitled Document"
     private_server_detected = None
+    blocked_assets = 0
+    preview_message = None
 
     try:
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(
                 headless=True,
+                proxy={"server": f"http://127.0.0.1:{proxy_port}"} if proxy_mode else None,
+                **_chromium_options(playwright.chromium.executable_path),
                 args=[
                     "--disable-dev-shm-usage",
                     f"--host-resolver-rules={resolver_rules}",
                 ],
             )
-            context = browser.new_context(
-                ignore_https_errors=True,
+            context = await browser.new_context(
+                ignore_https_errors=not proxy_mode,
+                java_script_enabled=not proxy_mode,
+                service_workers="block",
+                accept_downloads=False,
                 viewport={"width": 1280, "height": 800},
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) ThreatSandbox/2.6",
             )
-            page = context.new_page()
+            page = await context.new_page()
+            asset_tls = ssl.create_default_context()
+            slots = asyncio.Semaphore(8)
+            remaining_assets = 96
+            remaining_bytes = 24 * 1024 * 1024
+            deadline = asyncio.get_running_loop().time() + 18
 
-            def intercept_route(route):
-                req_url = route.request.url
-                if req_url.startswith("data:") or req_url.startswith("blob:"):
-                    route.continue_()
+            async def intercept_route(route):
+                nonlocal remaining_assets, remaining_bytes, blocked_assets
+                req = route.request
+                if req.url.startswith(("data:", "blob:")):
+                    await route.continue_()
                     return
                 try:
-                    request_host = urllib.parse.urlparse(req_url).hostname
-                except ValueError:
-                    request_host = None
-                if not request_host or request_host.lower().rstrip(".") != hostname.lower().rstrip("."):
-                    logger.warning("[SSRF-INTERCEPT] Aborted request outside pinned target host: %s", req_url[:100])
-                    route.abort()
-                    return
-                chk = validate_url_for_ssrf(req_url)
-                if not chk["valid"]:
-                    logger.warning("[SSRF-INTERCEPT] Aborted subrequest: %s (%s)", req_url[:100], chk["reason"])
-                    route.abort()
-                elif set(chk.get("resolved_ips") or []).issubset(set(pinned_ips)):
-                    route.continue_()
-                else:
-                    logger.warning("[SSRF-INTERCEPT] Aborted target whose DNS answers changed: %s", req_url[:100])
-                    route.abort()
+                    if (_allowed_hop(req.url, pins, proxy_mode=proxy_mode)
+                            and (not proxy_mode or req.method in {"GET", "HEAD"})):
+                        await route.continue_()
+                        return
+                    elif (not proxy_mode and req.method == "GET" and req.resource_type in _ASSET_TYPES
+                          and remaining_assets > 0 and remaining_bytes > 0):
+                        remaining_assets -= 1
+                        async with slots:
+                            if asyncio.get_running_loop().time() < deadline and remaining_bytes > 0:
+                                headers, body = await asyncio.to_thread(_public_asset, req.url, asset_tls)
+                                if len(body) <= remaining_bytes:
+                                    remaining_bytes -= len(body)
+                                    await route.fulfill(status=200, headers=headers, body=body)
+                                    return
+                except (OSError, ValueError, http.client.HTTPException):
+                    pass
+                blocked_assets += 1
+                await route.abort()
 
-            page.route("**/*", intercept_route)
+            await context.route("**/*", intercept_route)
+            await _guard_redirects(context, page, pins, proxy_mode=proxy_mode)
 
-            def on_response(response):
+            async def on_response(response):
                 nonlocal private_server_detected
                 try:
-                    addr = response.server_addr()
-                    if addr and _is_private_ip(addr.get("ipAddress", "")):
+                    addr = await response.server_addr()
+                    proxy_peer = (proxy_mode and addr and addr.get("ipAddress") == "127.0.0.1"
+                                  and addr.get("port") == proxy_port
+                                  and _allowed_hop(response.url, pins, proxy_mode=True))
+                    if addr and not proxy_peer and _is_private_ip(addr.get("ipAddress", "")):
                         private_server_detected = addr["ipAddress"]
                         logger.warning(
                             "[SSRF-RUNTIME] Server IP resolved privately during fetch: %s",
                             private_server_detected,
                         )
                         # Stop any additional navigation or subrequests immediately.
-                        page.context.close()
+                        await page.context.close()
                         return
                 except Exception:
                     pass
@@ -790,13 +962,27 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
             log("Establishing session and inspecting target DOM...", "info")
             main_response = None
             try:
-                main_response = page.goto(target_url, wait_until="domcontentloaded", timeout=20000)
-                page.wait_for_timeout(1000)
+                main_response = await page.goto(target_url, wait_until="commit", timeout=20000)
+                if not main_response:
+                    raise ValueError("No document response")
+                try:
+                    await page.wait_for_load_state("load", timeout=10000)
+                except BrowserTimeout:
+                    preview_message = "The page took too long to finish loading. This preview may be partial."
+                await page.wait_for_timeout(750)
             except Exception as exc:
-                log(f"Navigation notice: {exc}", "warning")
+                logger.warning("Browser navigation failed: %s", str(exc).partition("\n")[0])
+                if not private_server_detected:
+                    if "ERR_NETWORK_ACCESS_DENIED" in str(exc):
+                        return {"status": "error", "message": "Network policy denied Chromium access to this page."}
+                    if "ERR_PROXY_CONNECTION_FAILED" in str(exc):
+                        return {"status": "error", "message": "Chromium could not connect to the configured HTTPS proxy."}
+                    if "ERR_BLOCKED_BY_CLIENT" in str(exc):
+                        return {"status": "error", "message": "This page redirected outside the approved hosts or ports. Check the final address before inspecting it separately.", "security_block": True}
+                    return {"status": "error", "message": "Chromium could not load this page. Check the address, DNS and redirects."}
 
             if private_server_detected:
-                browser.close()
+                await browser.close()
                 return {
                     "status": "error",
                     "message": f"Connection aborted: target resolved to private IP ({private_server_detected}).",
@@ -805,8 +991,10 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
                 }
 
             final_url = page.url
+            if not _allowed_hop(final_url, pins, proxy_mode=proxy_mode):
+                return {"status": "error", "message": "No web page was available for preview."}
             try:
-                page_title = page.title() or "Untitled Document"
+                page_title = await page.title() or "Untitled Document"
             except Exception:
                 page_title = hostname
 
@@ -830,22 +1018,24 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
                 )
                 if hasattr(main_response, "security_details") and callable(main_response.security_details):
                     try:
-                        sec = main_response.security_details()
+                        sec = await main_response.security_details()
                         if sec:
                             security_details = sec
                     except Exception as exc:
                         log(f"Playwright security details notice: {exc}", "warning")
 
             try:
-                page.screenshot(path=screenshot_path, full_page=False)
-                page.screenshot(path=latest_screenshot_path, full_page=False)
+                filename = f"url_capture_{uuid.uuid4().hex}.png"
+                await page.screenshot(path=os.path.join(uploads_dir, filename), full_page=False, timeout=6000)
+                screenshot_rel = filename
                 log(f"Viewport snapshot saved: {screenshot_rel}", "success")
             except Exception as exc:
-                log(f"Screenshot capture notice: {exc}", "warning")
+                preview_message = "The page responded, but Chromium could not save a screenshot."
+                log(preview_message, "warning")
 
             log("Querying browser permissions API matrix...", "info")
             try:
-                browser_permissions = page.evaluate(
+                browser_permissions = await page.evaluate(
                     """async (perms) => {
                         const results = [];
                         for (const item of perms) {
@@ -875,7 +1065,7 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
 
             log("Analyzing DOM structure, forms, scripts, and links...", "info")
             try:
-                dom_stats = page.evaluate(
+                dom_stats = await page.evaluate(
                     """() => {
                         const forms = Array.from(document.forms).map(f => ({
                             action: f.action || '',
@@ -926,7 +1116,7 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
                 log(f"DOM evaluation notice: {exc}", "warning")
 
             try:
-                cookies = context.cookies()
+                cookies = await context.cookies()
                 cookies_list = [
                     {
                         "name": c.get("name"),
@@ -940,9 +1130,23 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
             except Exception:
                 cookies_list = []
 
-            browser.close()
+            await browser.close()
     except Exception as exc:
-        log(f"Headless browser notice: {exc}", "warning")
+        logger.warning("Preview browser error: %s", exc)
+        message = "Browser preview failed. Check the server log and Chromium installation."
+        if "Executable doesn't exist" in str(exc):
+            message = "Chromium is missing. Run python -m playwright install chromium in the app environment."
+        return {"status": "error", "message": message}
+    if proxy_mode and screenshot_rel:
+        preview_message = " ".join(filter(None, [
+            f"HTTP {http_status} via the configured proxy. Only same-host content is shown. Page scripts are disabled.",
+            preview_message,
+        ]))
+    elif blocked_assets and screenshot_rel and not preview_message:
+        preview_message = f"{blocked_assets} page requests were blocked or failed. Some content may be missing."
+    if http_status in (401, 403) and screenshot_rel:
+        preview_message = ("Access denied. This screenshot shows the server's refusal page. "
+                           + (preview_message or "")).strip()
 
     if not browser_permissions:
         browser_permissions = [
@@ -963,11 +1167,19 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
         "success",
     )
 
-    is_https = url_meta["scheme"] == "https"
-    direct_tls = get_ssl_cert_details(hostname, port) if is_https else {"has_ssl": False}
+    final_meta = parse_target_url(final_url)
+    final_host = final_meta["hostname"]
+    is_https = final_meta["scheme"] == "https"
+    if proxy_mode:
+        direct_tls = {"has_ssl": True, "cert_verified": False,
+                      "verification_error": "The proxy connection does not verify the origin independently."}
+    elif is_https:
+        direct_tls = get_ssl_cert_details(final_host, final_meta["port"], address=pins[final_host])
+    else:
+        direct_tls = {"has_ssl": False}
     ssl_cert_info = _build_ssl_report(
         is_https=is_https,
-        hostname=hostname,
+        hostname=final_host,
         security_details=security_details,
         direct_tls=direct_tls,
         response_headers=response_headers,
@@ -977,7 +1189,12 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
     risk_level = "LOW RISK"
     risk_color = "success"
 
-    if not is_https:
+    if proxy_mode:
+        ssl_cert_info.update(verification_method="proxy", is_valid=None, cert_verified=None)
+        risk_factors.append("Proxy response only. Direct origin TLS and headers could not be independently verified.")
+        risk_level = "UNVERIFIED"
+        risk_color = "warning"
+    elif not is_https:
         risk_factors.append("CRITICAL: Unencrypted HTTP connection; traffic is sent in cleartext.")
         risk_level = "HIGH RISK"
         risk_color = "danger"
@@ -998,7 +1215,7 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
         risk_factors.append(
             f"WARNING: Weak security header posture (Grade {headers_audit['grade']})."
         )
-        if risk_level != "HIGH RISK":
+        if risk_level != "HIGH RISK" and not proxy_mode:
             risk_level = "MODERATE RISK"
             risk_color = "warning"
 
@@ -1058,8 +1275,10 @@ def inspect_url_deep(raw_url: str, emit_log=None) -> dict:
             "cookies": cookies_list,
         },
         "visual_snapshot": {
-            "screenshot_url": f"/uploads/{screenshot_rel}",
+            "screenshot_url": f"/uploads/{screenshot_rel}" if screenshot_rel else None,
             "screenshot_filename": screenshot_rel,
+            "message": preview_message,
+            "blocked_requests": blocked_assets,
         },
         "threat_assessment": {
             "risk_level": risk_level,

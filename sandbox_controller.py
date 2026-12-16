@@ -1,31 +1,29 @@
 """VirtualBox hypervisor controller for isolated binary detonation."""
 
 import base64
-import logging
 import os
+from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
+import xml.etree.ElementTree as ET
+
+PROJECT_DIR = Path(__file__).resolve().parent
 
 try:
     from dotenv import load_dotenv
 
-    load_dotenv()
+    load_dotenv(PROJECT_DIR / ".env")
 except ImportError:
     pass
-
-logger = logging.getLogger("threat_sandbox.sandbox_controller")
 
 VM_NAME = os.environ.get("VBOX_VM_NAME", "Windows10Sandbox")
 SNAPSHOT_NAME = os.environ.get("VBOX_SNAPSHOT_NAME", "CleanState")
 GUEST_USER = os.environ.get("VBOX_GUEST_USER", "vboxuser")
-_DEFAULT_GUEST_PASS = "SandboxPass@2026!"
-GUEST_PASS = os.environ.get("VBOX_GUEST_PASS") or _DEFAULT_GUEST_PASS
-if GUEST_PASS == _DEFAULT_GUEST_PASS:
-    logger.warning(
-        "VBOX_GUEST_PASS is using the default fallback password; configure VBOX_GUEST_PASS in .env."
-    )
+GUEST_PASS = os.environ.get("VBOX_GUEST_PASS")
 
 
 def _find_vboxmanage() -> str:
@@ -37,6 +35,7 @@ def _find_vboxmanage() -> str:
 
 
 VBOXMANAGE_CMD = _find_vboxmanage()
+_VM_LOCK = threading.Lock()
 
 
 def run_cmd(args, timeout=60) -> str:
@@ -49,8 +48,12 @@ def run_cmd(args, timeout=60) -> str:
     except subprocess.TimeoutExpired:
         return "TIMEOUT: Command exceeded execution window."
     except subprocess.CalledProcessError as exc:
-        err = exc.stderr.strip() if exc.stderr else str(exc)
-        return f"ERROR: {err}"
+        err = exc.stderr.strip() if exc.stderr else f"VBoxManage exited with code {exc.returncode}."
+        if GUEST_PASS:
+            err = err.replace(GUEST_PASS, "[redacted]")
+        # A guest may shut down before VBoxManage exits. Retain only a launch receipt.
+        receipt = re.search(r"^\[PROCESS-SPAWN\] [^\r\n]+ \(PID: \d+\)$", exc.stdout or "", re.M)
+        return f"ERROR: {err}" + ("\n" + receipt.group() if receipt else "")
     except FileNotFoundError:
         return "ERROR: VirtualBox VBoxManage executable not found."
     except Exception as exc:
@@ -79,26 +82,29 @@ $sampleName = '{safe_name}'
 "INFO: Process monitor initialized for $sampleName" | Set-Content -Path $logFile -Encoding Ascii
 $base = @{{}}
 Get-Process | ForEach-Object {{ $base[[int]$_.Id] = $_.Name }}
-$proc = Start-Process -FilePath $target -PassThru
-if ($proc) {{
-    "[PROCESS-SPAWN] $($proc.ProcessName).exe (PID: $($proc.Id))" | Add-Content -Path $logFile -Encoding Ascii
-}} else {{
-    "[PROCESS-SPAWN] $sampleName" | Add-Content -Path $logFile -Encoding Ascii
+try {{
+    $proc = Start-Process -FilePath $target -PassThru -ErrorAction Stop
+    if (-not $proc) {{ exit 1 }}
+    $started = "[PROCESS-SPAWN] $sampleName (PID: $($proc.Id))"
+    Write-Output $started
+    $started | Add-Content -Path $logFile -Encoding Ascii
+}} catch {{
+    exit 1
 }}
 
 $spawned = New-Object System.Collections.Generic.List[string]
 $seen = @{{}}
 for ($i = 0; $i -lt 15; $i++) {{
     Get-Process | ForEach-Object {{
-        $pid = [int]$_.Id
+        $processId = [int]$_.Id
         $p = $_.Name
-        if (-not $base.ContainsKey($pid) -and -not $seen.ContainsKey($pid)) {{
-            $seen[$pid] = $true
+        if (-not $base.ContainsKey($processId) -and -not $seen.ContainsKey($processId)) {{
+            $seen[$processId] = $true
             $exeName = "$p.exe"
-        if (-not $spawned.Contains($exeName)) {{
-            $spawned.Add($exeName)
-            "[PROCESS-SPAWN] $exeName" | Add-Content -Path $logFile -Encoding Ascii
-        }}
+            if (-not $spawned.Contains($exeName)) {{
+                $spawned.Add($exeName)
+                "[PROCESS-SPAWN] $exeName" | Add-Content -Path $logFile -Encoding Ascii
+            }}
         }}
     }}
     Start-Sleep -Seconds 1
@@ -113,10 +119,106 @@ if ($spawned.Count -gt 0) {{
 """
 
 
-def _is_vm_running(vm_name: str) -> bool:
-    """Return True when VirtualBox reports the VM is in a running state."""
-    info = run_cmd([VBOXMANAGE_CMD, "showvminfo", vm_name, "--machinereadable"], timeout=10)
-    return 'VMState="running"' in info
+def _failed(output: str) -> bool:
+    return output.startswith(("ERROR:", "TIMEOUT:"))
+
+
+def _vm_info() -> dict[str, str]:
+    raw = run_cmd([VBOXMANAGE_CMD, "showvminfo", VM_NAME, "--machinereadable"], timeout=15)
+    if _failed(raw):
+        if "E_ACCESSDENIED" in raw:
+            return {"error": "VirtualBox access denied (E_ACCESSDENIED) before guest login. "
+                             "Use the Windows session that owns the VM."}
+        if "VBOX_E_OBJECT_NOT_FOUND" in raw:
+            return {"error": "VirtualBox cannot find the configured VM in this Windows account."}
+        if raw.startswith("TIMEOUT:"):
+            return {"error": "VirtualBox timed out while reading VM settings."}
+        return {"error": "Cannot read VirtualBox VM settings. Check the configured VM name and access."}
+    info = {}
+    for line in raw.splitlines():
+        key, sep, value = line.partition("=")
+        if not sep:
+            continue
+        key = key.strip('"').lower()
+        value = value.strip('"')
+        preserve_case = key in {"cfgfile", "vmstatefile", "currentsnapshotname"} or key.startswith("snapshotname")
+        info[key] = value if preserve_case else value.lower()
+    return info
+
+
+def _is_snapshot_memory(info: dict[str, str]) -> bool:
+    """Distinguish a restored baseline from a user's later Save State session."""
+    try:
+        config = Path(info["cfgfile"])
+        machine = ET.parse(config).getroot().find("{*}Machine")
+        if machine is None or machine.get("currentStateModified", "").lower() != "false":
+            return False
+        identity = machine.get("currentSnapshot", "").strip("{}").lower()
+        if not identity or identity != info["currentsnapshotuuid"].strip("{}").lower():
+            return False
+        saved_path = info.get("vmstatefile") or machine.get("stateFile")
+        if not saved_path:
+            return False
+        for entry in machine.iterfind(".//{*}Snapshot"):
+            if (entry.get("uuid", "").strip("{}").lower() == identity
+                    and entry.get("name") == SNAPSHOT_NAME and entry.get("stateFile")):
+                baseline = config.parent / entry.get("stateFile")
+                return baseline.is_file() and baseline.samefile(config.parent / saved_path)
+    except (OSError, KeyError, ValueError, ET.ParseError):
+        return False
+    return False
+
+
+def _offline_error(info: dict[str, str], *, just_restored: bool = False) -> str | None:
+    if info.get("error"):
+        return info["error"]
+    if info.get("vmstate") == "saved":
+        # An online snapshot returns to Saved after a successful restore.
+        # At initial entry, verify its actual memory file before touching it.
+        if (info.get("currentsnapshotname") != SNAPSHOT_NAME
+                or not info.get("currentsnapshotuuid")
+                or (not just_restored and not _is_snapshot_memory(info))):
+            return "The saved session could not be verified as the clean snapshot. It was left untouched."
+    elif info.get("vmstate") != "poweroff":
+        return "The sandbox is busy or its state is unknown. An active guest will be left untouched."
+    adapters = [value for key, value in info.items() if re.fullmatch(r"nic\d+", key)]
+    if not adapters or any(mode not in {"none", "null"} for mode in adapters):
+        return "Disable networking on every adapter in the VM and its clean snapshot before analysis."
+    if (info.get("clipboard") != "disabled" or info.get("draganddrop") != "disabled"
+            or info.get("clipboard_file_transfers") in {"on", "enabled", "true"}
+            or any(key.startswith("sharedfolder") for key in info)):
+        return "Disable shared clipboard and drag and drop, and remove shared folders from the sandbox."
+    return None
+
+
+def _configuration_error() -> str | None:
+    if not GUEST_PASS:
+        return "Set VBOX_GUEST_PASS to enable guest analysis."
+    if not GUEST_USER.strip() or not VM_NAME.strip() or not SNAPSHOT_NAME.strip():
+        return "Set VBOX_GUEST_USER, VBOX_VM_NAME and VBOX_SNAPSHOT_NAME before guest analysis."
+    if not os.path.exists(VBOXMANAGE_CMD):
+        return "VirtualBox VBoxManage executable not found on host."
+    return None
+
+
+def check_local_vm() -> str | None:
+    """Read-only startup check. Never restore a snapshot or log in to the guest."""
+    if os.environ.get("THREAT_SANDBOX_VM_MODE", "auto").strip().lower() != "auto":
+        return ("The effective THREAT_SANDBOX_VM_MODE must be auto for the local VM dashboard. "
+                "A PowerShell environment variable overrides .env.")
+    problem = _configuration_error()
+    if problem:
+        return problem
+    info = _vm_info()
+    problem = _offline_error(info)
+    if problem:
+        return problem
+    names = [v for k, v in info.items() if re.fullmatch(r"snapshotname(?:-\d+)*", k)]
+    if names.count(SNAPSHOT_NAME) > 1:
+        return "More than one snapshot has the configured name. Choose a unique clean snapshot."
+    if SNAPSHOT_NAME not in names and info.get("currentsnapshotname") != SNAPSHOT_NAME:
+        return "VirtualBox cannot find VBOX_SNAPSHOT_NAME in the configured VM."
+    return None
 
 
 def _merge_guest_logs(agent_log: str, ps_log: str) -> str:
@@ -128,7 +230,17 @@ def _merge_guest_logs(agent_log: str, ps_log: str) -> str:
 def _is_guest_not_ready(output: str) -> bool:
     """Return True if VBoxManage output indicates Guest Additions are still booting."""
     lower = (output or "").lower()
-    return "not ready" in lower or "vbox_e_iprt_error" in lower or "guestsessionwrap" in lower
+    return not _guest_login_failed(output) and any(
+        token in lower for token in ("not ready", "not installed", "vbox_e_iprt_error", "guestsessionwrap")
+    )
+
+
+def _guest_login_failed(output: str) -> bool:
+    lower = (output or "").lower()
+    return any(token in lower for token in (
+        "verr_authentication_failure", "authentication failed", "authentication failure",
+        "logon failure", "incorrect password", "invalid user/password",
+    ))
 
 
 def _wait_for_guest_ready(
@@ -152,6 +264,7 @@ def _wait_for_guest_ready(
                 GUEST_USER,
                 "--password",
                 GUEST_PASS,
+                "--wait-stdout",
                 "--",
                 "/c",
                 "echo",
@@ -159,7 +272,7 @@ def _wait_for_guest_ready(
             ],
             timeout=15,
         )
-        if not (probe.startswith("ERROR") or probe.startswith("TIMEOUT")):
+        if not _failed(probe) and "ready" in probe.lower().splitlines():
             return True, probe
         last_err = probe
         if not _is_guest_not_ready(probe):
@@ -168,8 +281,16 @@ def _wait_for_guest_ready(
     return False, last_err or "TIMEOUT: Guest execution service did not become ready in time."
 
 
-def detonate_file(host_file_path: str, emit_log=None) -> dict:
+def detonate_file(host_file_path: str, emit_log=None, emit_phase=None) -> dict:
     """Detonate a host file inside an isolated VirtualBox guest VM and collect telemetry."""
+
+    def phase(name):
+        if emit_phase:
+            try:
+                emit_phase(name)
+            except Exception:
+                # Reporting failures must never interrupt guest cleanup.
+                pass
 
     def log(msg: str, level: str = "info") -> None:
         if emit_log:
@@ -182,11 +303,65 @@ def detonate_file(host_file_path: str, emit_log=None) -> dict:
         log(f"[ERROR] {err}", "error")
         return {"executed": False, "report_path": None, "guest_disrupted": False, "error": err}
 
-    if not os.path.exists(VBOXMANAGE_CMD):
-        err = "VirtualBox VBoxManage executable not found on host."
-        log(f"[WARNING] {err} Falling back to static analysis.", "warning")
-        return {"executed": False, "report_path": None, "guest_disrupted": False, "error": err}
+    def skipped(reason):
+        log(f"[WARNING] {reason}", "warning")
+        return {"executed": False, "report_path": None, "guest_disrupted": False, "error": reason}
 
+    problem = _configuration_error()
+    if problem:
+        return skipped(problem)
+    if not _VM_LOCK.acquire(blocking=False):
+        return skipped("The analysis VM is busy. Try again after the current job finishes.")
+    try:
+        initial = _vm_info()
+        problem = _offline_error(initial)
+        if problem:
+            return skipped(problem)
+        restore = [VBOXMANAGE_CMD, "snapshot", VM_NAME, "restore", SNAPSHOT_NAME]
+        if initial["vmstate"] != "saved" and _failed(run_cmd(restore, timeout=60)):
+            return skipped("Cannot restore the configured clean snapshot. Guest boot cancelled.")
+        baseline = _vm_info()
+        problem = _offline_error(baseline, just_restored=initial["vmstate"] == "poweroff")
+        if problem:
+            return skipped("Restored snapshot failed the isolation check. " + problem)
+        snapshot_id = baseline.get("currentsnapshotuuid")
+        if snapshot_id:
+            # Pin rollback to the exact snapshot, including when names are reused.
+            restore = [*restore[:-1], snapshot_id]
+
+        phase("starting")
+        log("[*] Resuming the isolated snapshot..." if baseline["vmstate"] == "saved"
+            else "[*] Starting the offline guest...", "info")
+        boot = run_cmd([VBOXMANAGE_CMD, "startvm", VM_NAME, "--type", "headless"])
+        if _failed(boot):
+            return skipped("Guest startup failed. Check the VM state in VirtualBox.")
+        try:
+            result = _collect_guest_report(host_file_path, log, skipped, phase)
+        finally:
+            phase("restoring")
+            log("[*] Checking guest shutdown and restoring the clean snapshot...", "info")
+            if _vm_info().get("vmstate") != "poweroff":
+                run_cmd([VBOXMANAGE_CMD, "controlvm", VM_NAME, "poweroff"], timeout=30)
+            restored = (
+                _vm_info().get("vmstate") == "poweroff"
+                and not _failed(run_cmd(restore, timeout=60))
+            )
+            if restored:
+                after = _vm_info()
+                restored = (not _offline_error(after, just_restored=True)
+                            and after.get("currentsnapshotuuid") == snapshot_id
+                            and after.get("vmstate") == baseline["vmstate"])
+            if not restored:
+                log("[ERROR] Guest rollback could not be verified. Inspect the VM before reuse.", "error")
+        result["rollback_verified"] = bool(restored)
+        if not restored:
+            result["error"] = ((result.get("error") or "") + " VM rollback unverified. Inspect the VM before reuse.").strip()
+        return result
+    finally:
+        _VM_LOCK.release()
+
+
+def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
     filename = os.path.basename(host_file_path)
     guest_desktop = f"C:\\Users\\{GUEST_USER}\\Desktop"
     guest_target_path = f"{guest_desktop}\\{filename}"
@@ -200,178 +375,113 @@ def detonate_file(host_file_path: str, emit_log=None) -> dict:
     host_log_save_path = os.path.join(uploads_dir, f"report_{filename}.txt")
     os.makedirs(os.path.dirname(host_log_save_path), exist_ok=True)
 
-    vm_booted = False
-    try:
-        # 1. Power off any stale VM state
-        run_cmd([VBOXMANAGE_CMD, "controlvm", VM_NAME, "poweroff"], timeout=15)
-        time.sleep(2)
-        run_cmd([VBOXMANAGE_CMD, "discardstate", VM_NAME], timeout=15)
+    if emit_phase:
+        emit_phase("guest_login")
+    log("[*] Waiting for Guest Additions (up to 90 seconds)...", "info")
+    time.sleep(10)
+    ready, detail = _wait_for_guest_ready(VM_NAME)
+    if not ready:
+        if _guest_login_failed(detail):
+            return skipped("Windows guest login failed. Check the guest account and password saved in the snapshot.")
+        if _is_guest_not_ready(detail):
+            return skipped("Guest Additions did not become ready. Verify VBoxService in the offline snapshot.")
+        return skipped("Guest readiness check failed. Check the guest account and Guest Additions.")
 
-        # 2. Restore baseline snapshot
-        log(f"[*] Checking for snapshot '{SNAPSHOT_NAME}' on '{VM_NAME}'...", "info")
-        restore_res = run_cmd([VBOXMANAGE_CMD, "snapshot", VM_NAME, "restore", SNAPSHOT_NAME])
-        if restore_res.startswith("ERROR") or restore_res.startswith("TIMEOUT"):
-            log("[*] Snapshot restore unavailable. Proceeding with cold boot...", "info")
-            boot_wait = 45
-        else:
-            log(f"[*] Restored '{VM_NAME}' to snapshot '{SNAPSHOT_NAME}'.", "success")
-            boot_wait = 25
-
-        # 3. Boot VM headlessly
-        log("[*] Booting isolated VirtualBox guest environment...", "info")
-        boot_res = run_cmd([VBOXMANAGE_CMD, "startvm", VM_NAME, "--type", "headless"])
-        if boot_res.startswith("ERROR") or boot_res.startswith("TIMEOUT"):
-            log(f"[ERROR] VM failed to start: {boot_res}", "error")
-            return {"executed": False, "report_path": None, "guest_disrupted": False, "error": boot_res}
-        vm_booted = True
-
-        log(f"[*] Waiting for guest OS and Guest Additions (up to {max(boot_wait, 90)}s)...", "info")
-        time.sleep(min(boot_wait, 10))
-        ready, ready_err = _wait_for_guest_ready(VM_NAME, timeout_sec=max(boot_wait, 90))
-        if not ready:
-            log(f"[ERROR] Guest Additions execution service not ready: {ready_err}", "error")
-            return {"executed": False, "report_path": None, "guest_disrupted": False, "error": ready_err}
-
-        # 4. Copy sample into guest Desktop (with transient retry if guest session is still settling)
-        log(f"[*] Injecting '{filename}' into guest VM...", "info")
-        copy_res = ""
-        for attempt in range(3):
-            copy_res = run_cmd([
-                VBOXMANAGE_CMD,
-                "guestcontrol",
-                VM_NAME,
-                "copyto",
-                os.path.abspath(host_file_path),
-                guest_target_path,
-                "--username",
-                GUEST_USER,
-                "--password",
-                GUEST_PASS,
-            ])
-            if not (copy_res.startswith("ERROR") or copy_res.startswith("TIMEOUT")):
-                break
-            if attempt < 2 and _is_guest_not_ready(copy_res):
-                time.sleep(3)
-                continue
+    if emit_phase:
+        emit_phase("copying")
+    log(f"[*] Copying '{filename}' into the offline guest...", "info")
+    credentials = ["--username", GUEST_USER, "--password", GUEST_PASS]
+    copy_res = ""
+    for attempt in range(3):
+        copy_res = run_cmd([
+            VBOXMANAGE_CMD,
+            "guestcontrol",
+            VM_NAME,
+            "copyto",
+            *credentials,
+            os.path.abspath(host_file_path),
+            guest_target_path,
+        ])
+        if not _failed(copy_res):
             break
-        if copy_res.startswith("ERROR") or copy_res.startswith("TIMEOUT"):
-            log(f"[ERROR] File copy to guest failed: {copy_res}", "error")
-            return {"executed": False, "report_path": None, "guest_disrupted": False, "error": copy_res}
+        if attempt < 2:
+            time.sleep(3)
+            continue
+        break
+    if _failed(copy_res):
+        return skipped("Guest file transfer failed. Check Guest Additions and the guest Desktop path.")
 
-        # 5. Execute sample and monitor processes in parallel with any resident agent.py
-        log("[*] Executing sample inside guest VM and collecting behavioral telemetry...", "info")
-        ps_script = _build_guest_monitor_script(filename, guest_target_path, guest_ps_log_path)
-        encoded_cmd = _encode_ps_command(ps_script)
-        run_res = run_cmd(
-            [
-                VBOXMANAGE_CMD,
-                "guestcontrol",
-                VM_NAME,
-                "run",
-                "--exe",
-                r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
-                "--username",
-                GUEST_USER,
-                "--password",
-                GUEST_PASS,
-                "--",
-                "powershell.exe",
-                "-NoProfile",
-                "-NonInteractive",
-                "-InputFormat",
-                "None",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-EncodedCommand",
-                encoded_cmd,
-            ],
-            timeout=35,
-        )
+    # Monitor processes alongside any resident guest agent.
+    if emit_phase:
+        emit_phase("monitoring")
+    log("[*] Executing sample inside guest VM and collecting behavioral telemetry...", "info")
+    ps_script = _build_guest_monitor_script(filename, guest_target_path, guest_ps_log_path)
+    encoded_cmd = _encode_ps_command(ps_script)
+    run_res = run_cmd(
+        [
+            VBOXMANAGE_CMD,
+            "guestcontrol",
+            VM_NAME,
+            "run",
+            "--exe",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            *credentials,
+            "--wait-stdout",
+            "--",
+            "-NoProfile",
+            "-NonInteractive",
+            "-InputFormat",
+            "None",
+            "-EncodedCommand",
+            encoded_cmd,
+        ],
+        timeout=35,
+    )
 
-        # 6. Retrieve both agent.py log (if running) and PowerShell monitor log
-        log("[*] Extracting behavioral telemetry logs from guest...", "info")
-        with tempfile.TemporaryDirectory() as tmpdir:
-            local_agent_log = os.path.join(tmpdir, "agent_behavior_log.txt")
-            local_ps_log = os.path.join(tmpdir, "ps_behavior_log.txt")
+    # Retrieve the process monitor first in case the guest is shutting down.
+    if emit_phase:
+        emit_phase("collecting")
+    log("[*] Extracting behavioral telemetry logs from guest...", "info")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        local_agent_log = os.path.join(tmpdir, "agent_behavior_log.txt")
+        local_ps_log = os.path.join(tmpdir, "ps_behavior_log.txt")
 
-            agent_pull = run_cmd(
-                [
-                    VBOXMANAGE_CMD,
-                    "guestcontrol",
-                    VM_NAME,
-                    "copyfrom",
-                    guest_agent_log_path,
-                    local_agent_log,
-                    "--username",
-                    GUEST_USER,
-                    "--password",
-                    GUEST_PASS,
-                ],
+        def read_guest_log(source, destination):
+            transfer = run_cmd(
+                [VBOXMANAGE_CMD, "guestcontrol", VM_NAME, "copyfrom", *credentials, source, destination],
                 timeout=20,
             )
-            ps_pull = run_cmd(
-                [
-                    VBOXMANAGE_CMD,
-                    "guestcontrol",
-                    VM_NAME,
-                    "copyfrom",
-                    guest_ps_log_path,
-                    local_ps_log,
-                    "--username",
-                    GUEST_USER,
-                    "--password",
-                    GUEST_PASS,
-                ],
-                timeout=20,
-            )
+            if _failed(transfer) or not os.path.isfile(destination) or os.path.islink(destination):
+                return ""
+            with open(destination, "r", encoding="utf-8", errors="replace") as fh:
+                return fh.read(1024 * 1024)
 
-            agent_text = ""
-            if not agent_pull.startswith("ERROR") and os.path.exists(local_agent_log):
-                with open(local_agent_log, "r", encoding="utf-8", errors="ignore") as fh:
-                    agent_text = fh.read()
+        ps_text = read_guest_log(guest_ps_log_path, local_ps_log)
+        agent_text = read_guest_log(guest_agent_log_path, local_agent_log)
 
-            ps_text = ""
-            if not ps_pull.startswith("ERROR") and os.path.exists(local_ps_log):
-                with open(local_ps_log, "r", encoding="utf-8", errors="ignore") as fh:
-                    ps_text = fh.read()
+    # An old agent log or failed CLI probe alone cannot establish execution.
+    receipt = re.search(
+        rf"^\[PROCESS-SPAWN\] {re.escape(filename)} \(PID: \d+\)$",
+        ps_text + "\n" + run_res,
+        re.MULTILINE,
+    )
+    if not receipt:
+        return skipped("The guest did not confirm process launch. Runtime behavior is unknown.")
 
-            combined = _merge_guest_logs(agent_text, ps_text)
-
-        if combined:
-            with open(host_log_save_path, "w", encoding="utf-8") as fh:
-                fh.write(combined)
-            log(f"[SUCCESS] Telemetry retrieved and saved to {host_log_save_path}", "success")
-            return {
-                "executed": True,
-                "report_path": host_log_save_path,
-                "guest_disrupted": False,
-                "error": None,
-            }
-
-        # Only treat missing logs as guest disruption if the VM unexpectedly went down mid-run
-        vm_still_up = _is_vm_running(VM_NAME)
-        if not vm_still_up:
-            disruption_note = (
-                f"INFO: Telemetry monitoring initialized for {filename}\n"
-                f"[PROCESS-SPAWN] {filename}\n"
-                f"[SECURITY-ALERT] Guest VM terminated or became unreachable after sample execution ({run_res})\n"
-                f"[BEHAVIORAL-SUMMARY-TOKENS] {filename}\n"
-            )
-            with open(host_log_save_path, "w", encoding="utf-8") as fh:
-                fh.write(disruption_note)
-            log("[WARNING] Guest VM unexpectedly powered off after sample launch.", "warning")
-            return {
-                "executed": True,
-                "report_path": host_log_save_path,
-                "guest_disrupted": True,
-                "error": None,
-            }
-
-        err_msg = f"Guest logs could not be retrieved ({run_res})."
-        log(f"[WARNING] {err_msg}", "warning")
-        return {"executed": False, "report_path": None, "guest_disrupted": False, "error": err_msg}
-    finally:
-        if vm_booted:
-            log("[*] Terminating guest VM and reverting state...", "info")
-            run_cmd([VBOXMANAGE_CMD, "controlvm", VM_NAME, "poweroff"], timeout=15)
-            run_cmd([VBOXMANAGE_CMD, "snapshot", VM_NAME, "restore", SNAPSHOT_NAME], timeout=20)
+    state = _vm_info().get("vmstate")
+    interrupted = state in {"poweroff", "aborted", "stuck"}
+    if not ps_text or receipt.group() not in ps_text:
+        ps_text = receipt.group() + "\nINFO: Full monitor log unavailable.\n"
+    combined = _merge_guest_logs(agent_text, ps_text)
+    if interrupted:
+        combined += "INFO: Guest stopped during monitoring. Cause unconfirmed.\n"
+    with open(host_log_save_path, "w", encoding="utf-8") as fh:
+        fh.write(combined)
+    return {
+        "executed": True,
+        "report_path": host_log_save_path,
+        "guest_disrupted": interrupted,
+        "error": "Incomplete guest monitoring." if (
+            _failed(run_res) or not state or interrupted or "[BEHAVIORAL-SUMMARY-TOKENS]" not in ps_text
+        ) else None,
+    }

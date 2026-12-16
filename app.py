@@ -1,4 +1,4 @@
-"""Flask + Flask-SocketIO gateway for web origin reconnaissance and sandbox detonation."""
+"""Serve the Threat Sandbox dashboard, dispatch inspections and track file reports."""
 
 from collections import OrderedDict, defaultdict
 from datetime import datetime
@@ -21,6 +21,7 @@ from werkzeug.utils import secure_filename
 import pe_features
 import sandbox_controller
 import url_scanner
+from vm_queue import install_queue
 
 try:
     from dotenv import load_dotenv
@@ -121,6 +122,10 @@ os.makedirs(UPLOADS_DIR, exist_ok=True)
 STATIC_ONLY_ANALYSIS = (
     os.environ.get("THREAT_SANDBOX_VM_MODE", "auto").strip().lower() == "static"
 )
+STATIC_VM_NOTICE = (
+    "Static mode skipped guest execution. The hosted dashboard cannot access your PC's VirtualBox VM. "
+    "For local VM analysis, run start_local.bat on the Windows host."
+)
 
 ALLOWED_EXTENSIONS = {
     ".exe",
@@ -137,7 +142,7 @@ ALLOWED_EXTENSIONS = {
     ".xlsx",
     ".txt",
 }
-SERVABLE_EXTENSIONS = {".png", ".txt"}
+ARTIFACT_PREFIXES = {".png": "url_capture_", ".txt": "report_"}
 MAX_FILE_SIZE = 50 * 1024 * 1024
 _MAX_DETONATION_CACHE = 200
 _MAX_STATIC_SCAN_BYTES = 16 * 1024 * 1024
@@ -227,6 +232,13 @@ def _check_rate_limit(bucket_key: str, limit: int, window: int = 60) -> tuple[bo
                     del _rate_limit_store[key]
 
         return False, remaining, 0
+
+
+VM_QUEUE_ENABLED = install_queue(app, _is_https_request, _get_client_ip, _check_rate_limit)
+if VM_QUEUE_ENABLED:
+    # The public upload handler must never launch a VM, including on a misconfigured host.
+    STATIC_ONLY_ANALYSIS = True
+    STATIC_VM_NOTICE = "This was a static upload. Request a separate run in the private VM queue."
 
 
 def _rate_limit_response(message: str, limit: int, retry_after: int):
@@ -405,6 +417,12 @@ def set_security_headers(response):
         "base-uri 'self'; "
         "frame-ancestors 'none';"
     )
+    if request.path == "/vm":
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        )
+        response.headers["Referrer-Policy"] = "no-referrer"
 
     if request.path.startswith("/static/") or request.path == "/favicon.ico":
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -483,7 +501,7 @@ def _validate_url(url: str) -> tuple[bool, str, str]:
 
 
 def emit_status_log(msg: str, level: str = "info", recipient: str | None = None) -> None:
-    """Broadcast a single timestamped log line over SocketIO."""
+    """Send a timestamped progress message to the requesting socket only."""
     msg_lower = msg.lower()
     if "[error]" in msg_lower or "critical" in msg_lower or "fail" in msg_lower:
         level = "error"
@@ -520,6 +538,9 @@ def index():
             csrf_token=csrf_token,
             is_https=is_https,
             static_only_analysis=STATIC_ONLY_ANALYSIS,
+            vm_queue_enabled=VM_QUEUE_ENABLED,
+            pe_model_loaded=ember_booster is not None,
+            behavior_model_loaded=ml_model is not None,
         )
     )
     resp.set_cookie(
@@ -569,7 +590,8 @@ def serve_upload(filename: str):
         return jsonify({"status": "error", "message": "Invalid filename."}), 400
 
     _, ext = os.path.splitext(safe_name)
-    if ext.lower() not in SERVABLE_EXTENSIONS:
+    prefix = ARTIFACT_PREFIXES.get(ext.lower())
+    if not prefix or not safe_name.startswith(prefix):
         return (
             jsonify({
                 "status": "error",
@@ -778,7 +800,7 @@ def handle_file_upload():
         vm_result = {"executed": False, "report_path": None, "error": None}
         if STATIC_ONLY_ANALYSIS:
             stream_log(
-                "[*] Static-only cloud mode enabled; skipping VirtualBox execution.",
+                "[*] Static mode selected. Skipping VirtualBox execution.",
                 "info",
             )
         else:
@@ -788,10 +810,14 @@ def handle_file_upload():
                 if isinstance(res, dict):
                     vm_result = res
             except Exception as exc:
-                stream_log(f"[WARNING] VirtualBox execution notice: {exc}", "warning")
-                vm_result["error"] = str(exc)
+                # CLI exceptions can include arguments containing guest credentials.
+                logger.warning("VirtualBox controller failed (%s)", type(exc).__name__)
+                vm_result["error"] = "VirtualBox controller failed. Check the VM state before trying again."
+                stream_log(vm_result["error"], "warning")
 
-        report_path = vm_result.get("report_path") or os.path.join(UPLOADS_DIR, f"report_{stored_name}.txt")
+        # The controller already writes the guest log to this location.
+        persisted_report = os.path.join(UPLOADS_DIR, f"report_{stored_name}.txt")
+        report_path = vm_result.get("report_path") or persisted_report
         log_data = ""
         analysis_mode = "dynamic_vm" if vm_result.get("executed") else "static_fallback"
 
@@ -804,6 +830,7 @@ def handle_file_upload():
 
         static_techniques: list[str] = []
         static_indicators_found = False
+        static_check_failed = False
         if not log_data:
             analysis_mode = "ember_pe_static" if (pe_analysis and pe_analysis.get("label") is not None) else "static_fallback"
             stream_log(
@@ -857,7 +884,9 @@ def handle_file_upload():
                     )
                     stream_log("[INFO] No suspicious command indicators found in static scan.", "info")
             except Exception as exc:
-                log_data = f"INFO: Static scan notice ({exc})\n[BEHAVIORAL-SUMMARY-TOKENS] no_static_indicators"
+                static_check_failed = True
+                logger.warning("Static pattern check failed for %s: %s", stored_name, exc)
+                log_data = "INFO: Static pattern check could not be completed."
 
         # Classify extracted telemetry using EMBER2024 PE LightGBM and/or Behavioral Random Forest
         classification_result = {
@@ -873,6 +902,8 @@ def handle_file_upload():
                 "label": pe_analysis["label"],
                 "model_source": "EMBER2024_Win64_LightGBM",
             }
+        elif static_check_failed:
+            stream_log("Static checks failed. No verdict is available.", "warning")
         elif analysis_mode == "static_fallback" and not static_indicators_found:
             classification_result = {
                 "prediction": "BENIGN",
@@ -892,16 +923,8 @@ def handle_file_upload():
                     has_known_features = vectorizer_step.transform([ml_input]).nnz > 0
 
                 if not has_known_features:
-                    classification_result = {
-                        "prediction": "BENIGN",
-                        "confidence": 80.0,
-                        "label": 0,
-                        "model_source": "Behavioral_RandomForest",
-                    }
-                    stream_log(
-                        "[SUCCESS] No known malicious telemetry features observed (BENIGN).",
-                        "success",
-                    )
+                    classification_result["no_known_features"] = True
+                    stream_log("No familiar features to classify. Verdict unavailable.", "warning")
                 else:
                     probs = ml_model.predict_proba([ml_input])[0]
                     prediction = int(ml_model.predict([ml_input])[0])
@@ -975,21 +998,49 @@ def handle_file_upload():
                 telemetry_details["threat_score"] = max(1, int(round(100 - classification_result["confidence"])))
                 telemetry_details["behavioral_verdict"] = "BENIGN"
 
-        stored_stem = os.path.splitext(stored_name)[0]
-        persisted_report = os.path.join(UPLOADS_DIR, f"report_{stored_stem}.txt")
-        if not os.path.exists(persisted_report) and log_data:
+        vm_notice = STATIC_VM_NOTICE if STATIC_ONLY_ANALYSIS else vm_result.get("error")
+        if log_data and (analysis_mode != "dynamic_vm" or report_path != persisted_report):
             try:
                 with open(persisted_report, "w", encoding="utf-8") as fh:
+                    if vm_notice:
+                        fh.write(f"INFO: VirtualBox - {vm_notice}\n")
                     fh.write(log_data)
             except Exception as exc:
                 logger.warning("Failed writing report artifact: %s", exc)
 
         report_url = f"/uploads/{os.path.basename(persisted_report)}" if os.path.exists(persisted_report) else None
 
+        def _summarize_vm_impact(telemetry: dict, vm_res: dict, mode: str) -> str:
+            if mode != "dynamic_vm" or not vm_res.get("executed"):
+                return "VirtualBox detonation did not run; system behavior was not observed in a live guest."
+            actions = []
+            if vm_res.get("guest_disrupted"):
+                actions.append("disrupted or shut down the guest system")
+            procs = telemetry.get("processes") or []
+            if procs:
+                actions.append(f"spawned {len(procs)} process(es)")
+            files = telemetry.get("files") or []
+            if files:
+                actions.append(f"created or modified {len(files)} file(s)")
+            reg = telemetry.get("registry") or []
+            if reg:
+                actions.append(f"modified {len(reg)} registry key(s)")
+            net = telemetry.get("network") or []
+            if net:
+                actions.append(f"initiated {len(net)} network connection(s)")
+            if not actions:
+                return "Executed inside the isolated Windows guest with no observed process, file, registry, or network changes."
+            return "When run in the isolated Windows guest, this file " + ", ".join(actions) + "."
+
         detonation_payload = {
             "status": "completed",
             "analysis_mode": analysis_mode,
+            "system_impact": _summarize_vm_impact(telemetry_details, vm_result, analysis_mode),
+            "static_check_failed": static_check_failed,
+            "guest_disrupted": bool(vm_result.get("guest_disrupted")),
             "vm_error": vm_result.get("error"),
+            "vm_notice": vm_notice,
+            "vm_executed": bool(vm_result.get("executed")),
             "filename": safe_name,
             "stored_filename": stored_name,
             "sha256": file_sha256,
@@ -1003,7 +1054,7 @@ def handle_file_upload():
 
         _store_detonation_record([file_sha256, stored_name], detonation_payload)
         # File uploads arrive over HTTP, so there is no reliable socket session to target.
-        # Results are retrieved by the uploader through the authenticated-by-identifier poll API.
+        # The polling API looks up an identifier and does not authenticate users.
         logger.info("Analysis cycle complete for %s", stored_name)
 
     def background_detonation():

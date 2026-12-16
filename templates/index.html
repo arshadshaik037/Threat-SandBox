@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#07090e" />
-    <title>Threat Sandbox // Cyber Intelligence & Website Inspector</title>
+    <meta name="theme-color" content="#0a1318" />
+    <title>Threat Sandbox &amp; Web Origin Inspector</title>
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <!-- Google Fonts Preconnect & DNS Prefetch -->
     <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
@@ -20,24 +20,24 @@
     />
     <style>
       :root {
-        --bg-deep: #07090e;
-        --bg-surface: #0c101a;
-        --bg-card: #111726;
-        --bg-card-hover: #151e32;
-        --border-subtle: rgba(0, 242, 254, 0.15);
-        --border-highlight: rgba(0, 242, 254, 0.4);
-        --cyan: #00f2fe;
-        --cyan-glow: rgba(0, 242, 254, 0.4);
-        --neon-green: #00ff88;
-        --neon-green-glow: rgba(0, 255, 136, 0.35);
-        --neon-purple: #9d4edd;
-        --neon-purple-glow: rgba(157, 78, 221, 0.35);
-        --warning: #ffb703;
-        --danger: #ff3366;
+        --bg-deep: #0a1318;
+        --bg-surface: #0e1c22;
+        --bg-card: #11232b;
+        --bg-card-hover: #18313a;
+        --border-subtle: rgba(117, 229, 202, 0.15);
+        --border-highlight: rgba(117, 229, 202, 0.4);
+        --cyan: #75e5ca;
+        --cyan-glow: rgba(117, 229, 202, 0.4);
+        --neon-green: #a4e3a0;
+        --neon-green-glow: rgba(164, 227, 160, 0.35);
+        --neon-purple: #8bb5ff;
+        --neon-purple-glow: rgba(141, 183, 255, 0.35);
+        --warning: #f3bf78;
+        --danger: #ff8991;
         --danger-glow: rgba(255, 51, 102, 0.35);
         --text-main: #f0f4f8;
-        --text-muted: #8b9bb4;
-        --text-subtle: #4c5d75;
+        --text-muted: #a8bec5;
+        --text-subtle: #8ca6b0;
         --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
         --font-mono: 'JetBrains Mono', Consolas, 'Courier New', monospace;
       }
@@ -57,38 +57,15 @@
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
         overflow-x: hidden;
-        background-image: 
-          radial-gradient(circle at 50% 0%, rgba(0, 242, 254, 0.08) 0%, transparent 60%),
-          radial-gradient(circle at 10% 40%, rgba(157, 78, 221, 0.05) 0%, transparent 50%),
-          linear-gradient(rgba(0, 242, 254, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(0, 242, 254, 0.03) 1px, transparent 1px);
-        background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
-        position: relative;
+        background-image: radial-gradient(ellipse at 70% -20%, #14303a, transparent 65%);
       }
-
-      /* Scanline overlay effect */
-      body::after {
-        content: "";
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        background: repeating-linear-gradient(
-          0deg,
-          rgba(0, 0, 0, 0.12),
-          rgba(0, 0, 0, 0.12) 1px,
-          transparent 1px,
-          transparent 2px
-        );
-        pointer-events: none;
-        z-index: 999;
-        opacity: 0.45;
-      }
+      [hidden] { display: none !important; }
+      button:focus-visible { outline: 2px solid var(--warning); outline-offset: 4px; }
+      button { font: inherit; }
 
       /* Container with notch / safe area support */
       .app-wrapper {
-        max-width: 1380px;
+        max-width: 1240px;
         margin: 0 auto;
         padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(80px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
         display: flex;
@@ -98,62 +75,12 @@
         z-index: 1;
       }
 
-      /* Top Cyber Command Header HUD */
-      .hud-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        background: rgba(12, 16, 26, 0.85);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        border: 1px solid var(--border-subtle);
-        border-radius: 12px;
-        padding: 16px 24px;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-      }
-
-      .hud-brand {
-        display: flex;
-        align-items: center;
-        gap: 16px;
-      }
-
-      .hud-logo-icon {
-        width: 44px;
-        height: 44px;
-        border-radius: 10px;
-        background: linear-gradient(135deg, rgba(0, 242, 254, 0.2), rgba(157, 78, 221, 0.3));
-        border: 1px solid var(--cyan);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 0 15px var(--cyan-glow);
-        position: relative;
-      }
-
-      .hud-logo-icon svg {
-        width: 24px;
-        height: 24px;
-        fill: var(--cyan);
-      }
-
-      .hud-title h1 {
-        font-size: 1.25rem;
-        font-weight: 800;
-        letter-spacing: 1.5px;
-        text-transform: uppercase;
-        background: linear-gradient(90deg, #ffffff, var(--cyan));
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-      }
-
-      .hud-title .subtitle {
-        font-size: 0.75rem;
-        font-family: var(--font-mono);
-        color: var(--text-muted);
-        letter-spacing: 1px;
-      }
-
+      .hud-header, .hud-brand, .header-controls { display: flex; align-items: center; }
+      .hud-header { justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: 8px 0; }
+      .hud-brand { gap: 14px; }
+      .hud-logo-icon { width: 46px; color: var(--cyan); line-height: 0; }
+      .hud-title h1 { font-weight: 700; font-size: 1.55rem; letter-spacing: -0.05em; }
+      .hud-title .subtitle { margin-top: 5px; font: 0.68rem var(--font-mono); color: var(--text-muted); }
       .hud-telemetry {
         display: flex;
         align-items: center;
@@ -210,20 +137,20 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        background: rgba(0, 255, 136, 0.08);
-        border: 1px solid rgba(0, 255, 136, 0.3);
+        background: rgba(164, 227, 160, 0.08);
+        border: 1px solid rgba(164, 227, 160, 0.3);
         padding: 6px 12px;
         border-radius: 8px;
         font-family: var(--font-mono);
         color: var(--neon-green);
-        box-shadow: 0 0 12px rgba(0, 255, 136, 0.15);
+        box-shadow: 0 0 12px rgba(164, 227, 160, 0.15);
         cursor: pointer;
         transition: all 0.25s ease;
         user-select: none;
       }
 
       .https-padlock-badge:hover {
-        background: rgba(0, 255, 136, 0.16);
+        background: rgba(164, 227, 160, 0.16);
         border-color: var(--neon-green);
         box-shadow: 0 0 20px var(--neon-green-glow);
         transform: translateY(-1px);
@@ -274,50 +201,20 @@
         color: var(--cyan);
       }
 
-      /* Tabs Navigation */
-      .tabs-nav {
-        display: flex;
-        gap: 12px;
-        border-bottom: 1px solid var(--border-subtle);
-        padding-bottom: 12px;
-      }
-
+      .tabs-nav { display: flex; gap: 30px; border-bottom: 1px solid var(--border-subtle); }
       .tab-btn {
         background: transparent;
-        border: 1px solid transparent;
         color: var(--text-muted);
-        font-family: var(--font-sans);
+        border: 0;
+        border-bottom: 3px solid transparent;
+        padding: 12px 0 16px;
+        font-size: 0.95rem;
         font-weight: 600;
-        font-size: 0.9rem;
-        padding: 10px 20px;
-        border-radius: 8px;
         cursor: pointer;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        transition: all 0.2s ease;
       }
-
-      .tab-btn:hover {
-        color: var(--text-main);
-        background: rgba(255, 255, 255, 0.03);
-      }
-
-      .tab-btn.active {
-        color: var(--cyan);
-        background: rgba(0, 242, 254, 0.08);
-        border-color: var(--border-subtle);
-        box-shadow: 0 0 16px rgba(0, 242, 254, 0.15);
-      }
-
-      .tab-btn .tab-badge {
-        font-size: 0.7rem;
-        font-family: var(--font-mono);
-        padding: 2px 6px;
-        border-radius: 4px;
-        background: rgba(0, 242, 254, 0.15);
-        color: var(--cyan);
-      }
+      .tab-btn span { margin-right: 8px; font: 0.75rem var(--font-mono); color: var(--text-subtle); }
+      .tab-btn:hover, .tab-btn.active span { color: var(--cyan); }
+      .tab-btn.active { color: var(--text-main); border-color: var(--cyan); }
 
       /* Main Content Tabs Views */
       .tab-content {
@@ -336,47 +233,51 @@
         to { opacity: 1; transform: translateY(0); }
       }
 
-      /* Cyber Scanner Input Box */
-      .scanner-hero {
-        background: linear-gradient(180deg, rgba(17, 23, 38, 0.95), rgba(12, 16, 26, 0.95));
-        border: 1px solid var(--border-subtle);
-        border-radius: 14px;
-        padding: 28px;
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+      .scanner-hero, .file-deposit-card {
         position: relative;
+        border-radius: 18px;
+        background: radial-gradient(ellipse at 100% 0%, #1d4148, transparent 55%), var(--bg-card);
+        padding: clamp(22px, 3.3vw, 44px);
+        border: 1px solid var(--border-subtle);
+      }
+      .scanner-title-area { margin-bottom: 26px; max-width: 700px; }
+      .scanner-title-area h2 { font-size: clamp(1.7rem, 3.3vw, 2.6rem); letter-spacing: -0.05em; }
+      .scanner-desc { color: var(--text-muted); max-width: 62ch; font-size: 0.96rem; margin-top: 10px; line-height: 1.6; }
+      .scanner-hero .scanner-title-area { max-width: 68%; }
+      .origin-art { position: absolute; width: min(28%, 275px); height: 138px; top: 12px; right: 3%; color: var(--cyan); pointer-events: none; }
+      .review {
+        margin-top: 22px;
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-surface);
+        border-radius: 16px;
         overflow: hidden;
+        scroll-margin-top: 22px;
       }
-
-      .scanner-hero::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 2px;
-        background: linear-gradient(90deg, transparent, var(--cyan), var(--neon-purple), transparent);
-      }
-
-      .scanner-title-area {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        margin-bottom: 20px;
-      }
-
-      .scanner-title-area h2 {
-        font-size: 1.3rem;
-        font-weight: 700;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-
-      .scanner-desc {
-        color: var(--text-muted);
-        font-size: 0.85rem;
-        margin-top: 4px;
-        max-width: 700px;
+      #tab-url > .review { margin-top: 0; }
+      .review-header { padding: 16px 24px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+      .review-header h3 { font-size: 1.04rem; letter-spacing: -0.02em; }
+      .review-ref { font: 0.78rem var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; flex: 1 1 160px; }
+      .review-action { font-size: 0.84rem; background: transparent; border: 1px solid var(--border-highlight); border-radius: 8px; padding: 8px 14px; color: var(--cyan); cursor: pointer; }
+      .review-action:hover { background: var(--bg-card-hover); }
+      .review-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--border-subtle); }
+      .review-grid article { padding: 23px 24px; --marker: var(--cyan); }
+      .review-grid article + article { border-left: 1px solid var(--border-subtle); --marker: #9fbffd; }
+      .review-grid article:last-child { --marker: var(--warning); }
+      .review-grid h4 { display: flex; align-items: center; gap: 10px; color: var(--marker); font-size: 0.93rem; }
+      .review-grid h4::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+      .review-grid article:nth-child(2) h4::before { border-radius: 2px; transform: rotate(45deg); }
+      .review-grid article:last-child h4::before { background: none; border: 1.5px dashed currentColor; }
+      .review-grid p { font-size: 0.89rem; line-height: 1.65; color: #c3d3d7; margin-top: 10px; }
+      .review-hint { padding: 0 24px 18px; color: var(--text-muted); font-size: 0.78rem; }
+      @media (max-width: 768px) {
+        .origin-art { display: none; }
+        .scanner-hero .scanner-title-area { max-width: 100%; }
+        .review-grid { grid-template-columns: 1fr; }
+        .review-grid article + article { border-left: 0; border-top: 1px solid var(--border-subtle); }
+        .review-grid article, .review-header { padding: 16px; }
+        .review-hint { padding: 0 16px 16px; }
+        .tab-btn span { display: none; }
+        .tabs-nav { justify-content: space-between; }
       }
 
       .url-input-container {
@@ -403,7 +304,7 @@
       .cyber-input {
         width: 100%;
         background: rgba(7, 9, 14, 0.8);
-        border: 1px solid rgba(0, 242, 254, 0.25);
+        border: 1px solid rgba(117, 229, 202, 0.25);
         padding: 16px 16px 16px 48px;
         border-radius: 10px;
         color: #ffffff;
@@ -424,7 +325,7 @@
       }
 
       .btn-cyber-primary {
-        background: linear-gradient(135deg, var(--cyan), #00a8ff);
+        background: var(--cyan);
         color: #040914;
         font-family: var(--font-mono);
         font-weight: 800;
@@ -445,7 +346,7 @@
 
       .btn-cyber-primary:hover {
         transform: translateY(-2px);
-        box-shadow: 0 6px 28px rgba(0, 242, 254, 0.6);
+        box-shadow: 0 6px 18px var(--cyan-glow);
         filter: brightness(1.1);
       }
 
@@ -483,7 +384,7 @@
       .sample-pill:hover {
         border-color: var(--cyan);
         color: var(--cyan);
-        background: rgba(0, 242, 254, 0.05);
+        background: rgba(117, 229, 202, 0.05);
       }
 
       /* LIVE RECONNAISSANCE PROGRESS OVERLAY */
@@ -521,7 +422,7 @@
         border: 1px solid var(--border-highlight);
         border-radius: 16px;
         padding: 36px 32px;
-        box-shadow: 0 0 50px rgba(0, 242, 254, 0.2), inset 0 0 30px rgba(0, 242, 254, 0.05);
+        box-shadow: 0 0 50px rgba(117, 229, 202, 0.2), inset 0 0 30px rgba(117, 229, 202, 0.05);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -556,18 +457,18 @@
       .radar-circle {
         position: absolute;
         border-radius: 50%;
-        border: 1px dashed rgba(0, 242, 254, 0.3);
+        border: 1px dashed rgba(117, 229, 202, 0.3);
       }
       .circle-1 { width: 140px; height: 140px; animation: spinReverse 12s linear infinite; }
-      .circle-2 { width: 100px; height: 100px; border-color: rgba(157, 78, 221, 0.4); animation: spinClockwise 8s linear infinite; }
-      .circle-3 { width: 60px; height: 60px; border: 1px solid rgba(0, 242, 254, 0.6); }
+      .circle-2 { width: 100px; height: 100px; border-color: rgba(141, 183, 255, 0.4); animation: spinClockwise 8s linear infinite; }
+      .circle-3 { width: 60px; height: 60px; border: 1px solid rgba(117, 229, 202, 0.6); }
 
       .radar-sweep {
         position: absolute;
         width: 140px;
         height: 140px;
         border-radius: 50%;
-        background: conic-gradient(from 0deg, transparent 0deg, rgba(0, 242, 254, 0.4) 60deg, transparent 65deg);
+        background: conic-gradient(from 0deg, transparent 0deg, rgba(117, 229, 202, 0.4) 60deg, transparent 65deg);
         animation: spinClockwise 1.5s linear infinite;
       }
 
@@ -609,7 +510,7 @@
         font-family: var(--font-mono);
         font-size: 0.85rem;
         color: var(--cyan);
-        background: rgba(0, 242, 254, 0.08);
+        background: rgba(117, 229, 202, 0.08);
         padding: 4px 14px;
         border-radius: 6px;
         margin-bottom: 20px;
@@ -651,18 +552,27 @@
 
       .cyber-progress-fill {
         height: 100%;
-        width: 0%;
+        width: 35%;
         background: linear-gradient(90deg, var(--cyan), var(--neon-purple), var(--neon-green));
         border-radius: 4px;
         box-shadow: 0 0 12px var(--cyan-glow);
-        transition: width 0.1s linear;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .cyber-loading-overlay.active .cyber-progress-fill {
+          animation: inspectProgress 1.5s ease-in-out infinite alternate;
+        }
+      }
+
+      @keyframes inspectProgress {
+        to { transform: translateX(185%); }
       }
 
       /* Live Status Feed during scan */
       .loading-status-log {
         width: 100%;
         background: rgba(0, 0, 0, 0.5);
-        border: 1px solid rgba(0, 242, 254, 0.2);
+        border: 1px solid rgba(117, 229, 202, 0.2);
         border-radius: 8px;
         padding: 12px 16px;
         font-family: var(--font-mono);
@@ -676,6 +586,7 @@
       .status-phase-text {
         color: var(--cyan);
         font-weight: 500;
+        overflow-wrap: anywhere;
       }
 
       /* URL DOSSIER REPORT SECTION */
@@ -732,8 +643,8 @@
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        background: rgba(0, 242, 254, 0.1);
-        border: 1px solid rgba(0, 242, 254, 0.3);
+        background: rgba(117, 229, 202, 0.1);
+        border: 1px solid rgba(117, 229, 202, 0.3);
         padding: 6px 12px;
         border-radius: 6px;
         font-family: var(--font-mono);
@@ -804,7 +715,7 @@
       }
 
       .risk-safe {
-        background: rgba(0, 255, 136, 0.15);
+        background: rgba(164, 227, 160, 0.15);
         border: 1px solid var(--neon-green);
         color: var(--neon-green);
       }
@@ -865,7 +776,7 @@
           padding: 14px 16px;
         }
         .hud-brand {
-          justify-content: space-between;
+          justify-content: flex-start;
         }
         .hud-telemetry {
           display: grid;
@@ -919,8 +830,9 @@
           justify-content: flex-start;
           gap: 16px;
         }
+        .bento-grid > * { grid-column: 1 / -1; min-width: 0; }
         .bento-grid, .detonation-grid {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
           gap: 16px;
         }
         .terminal-stream {
@@ -944,8 +856,10 @@
           font-size: 0.68rem;
         }
         .hud-telemetry {
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: repeat(3, 1fr);
         }
+        .telemetry-val { font-size: 0.68rem; }
+        .tab-btn { padding-inline: 4px; }
         .scanner-hero {
           padding: 16px 12px;
         }
@@ -1024,7 +938,7 @@
       }
 
       .value-pill {
-        background: rgba(0, 242, 254, 0.1);
+        background: rgba(117, 229, 202, 0.1);
         color: var(--cyan);
         padding: 2px 8px;
         border-radius: 4px;
@@ -1037,7 +951,7 @@
         cursor: pointer;
       }
       .value-pill.copyable:hover {
-        background: rgba(0, 242, 254, 0.2);
+        background: rgba(117, 229, 202, 0.2);
       }
 
       /* PERMISSIONS MATRIX CARDS */
@@ -1060,7 +974,7 @@
       }
 
       .perm-item-card:hover {
-        border-color: rgba(0, 242, 254, 0.3);
+        border-color: rgba(117, 229, 202, 0.3);
       }
 
       .perm-name-row {
@@ -1084,7 +998,7 @@
 
       .risk-high { background: rgba(255, 51, 102, 0.15); color: var(--danger); }
       .risk-medium { background: rgba(255, 183, 3, 0.15); color: var(--warning); }
-      .risk-low { background: rgba(0, 242, 254, 0.1); color: var(--cyan); }
+      .risk-low { background: rgba(117, 229, 202, 0.1); color: var(--cyan); }
 
       .perm-state-badge {
         font-family: var(--font-mono);
@@ -1098,7 +1012,7 @@
       }
 
       .perm-prompt { background: rgba(255, 183, 3, 0.1); color: var(--warning); }
-      .perm-granted { background: rgba(0, 255, 136, 0.1); color: var(--neon-green); }
+      .perm-granted { background: rgba(164, 227, 160, 0.1); color: var(--neon-green); }
       .perm-denied { background: rgba(255, 51, 102, 0.1); color: var(--danger); }
       .perm-policy-blocked { background: rgba(255, 51, 102, 0.15); color: var(--danger); }
 
@@ -1159,7 +1073,7 @@
         text-transform: uppercase;
       }
 
-      .chip-pass { background: rgba(0, 255, 136, 0.15); color: var(--neon-green); border: 1px solid rgba(0, 255, 136, 0.3); }
+      .chip-pass { background: rgba(164, 227, 160, 0.15); color: var(--neon-green); border: 1px solid rgba(164, 227, 160, 0.3); }
       .chip-warn { background: rgba(255, 183, 3, 0.15); color: var(--warning); border: 1px solid rgba(255, 183, 3, 0.3); }
       .chip-fail { background: rgba(255, 51, 102, 0.15); color: var(--danger); border: 1px solid rgba(255, 51, 102, 0.3); }
 
@@ -1184,6 +1098,16 @@
         display: flex;
         flex-direction: column;
         gap: 12px;
+      }
+
+      .analysis-notice {
+        margin: 14px 0;
+        padding: 12px 16px;
+        color: var(--warning);
+        border-left: 3px solid currentColor;
+        background: var(--bg-card);
+        line-height: 1.5;
+        overflow-wrap: anywhere;
       }
 
       .screenshot-preview-box {
@@ -1226,16 +1150,8 @@
         gap: 6px;
       }
 
-      /* FILE DETONATION TAB */
-      .file-deposit-card {
-        background: var(--bg-card);
-        border: 1px solid var(--border-subtle);
-        border-radius: 14px;
-        padding: 30px;
-      }
-
       .drop-zone {
-        border: 2px dashed rgba(0, 242, 254, 0.3);
+        border: 2px dashed rgba(117, 229, 202, 0.3);
         border-radius: 12px;
         padding: 40px 20px;
         text-align: center;
@@ -1246,7 +1162,7 @@
 
       .drop-zone:hover, .drop-zone.dragover {
         border-color: var(--cyan);
-        background: rgba(0, 242, 254, 0.05);
+        background: rgba(117, 229, 202, 0.05);
         box-shadow: 0 0 20px var(--cyan-glow);
       }
 
@@ -1257,6 +1173,8 @@
         margin-bottom: 14px;
       }
 
+      .file-meta-preview > div { flex-wrap: wrap; gap: 14px; overflow-wrap: anywhere; }
+      #detonateBtn { min-height: 44px; }
       .file-meta-preview {
         display: none;
         margin-top: 20px;
@@ -1420,39 +1338,44 @@
       <!-- Top HUD Header -->
       <header class="hud-header">
         <div class="hud-brand">
-          <div class="hud-logo-icon">
-            <svg viewBox="0 0 24 24">
-              <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 2.18l7 3.12v4.7c0 4.54-3.13 8.79-7 9.9-3.87-1.11-7-5.36-7-9.9V6.3l7-3.12zm-1 5.82v6h2v-6h-2zm0 8v2h2v-2h-2z"/>
+          <div class="hud-logo-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round">
+              <path d="M4 15 24 4l20 11-20 11z" fill="#204841"/>
+              <path d="m4 23 20 11 20-11M4 31l20 11 20-11M24 26v16"/>
+              <circle cx="24" cy="15" r="4" fill="#f3bf78" stroke="none"/>
             </svg>
           </div>
           <div class="hud-title">
-            <h1>Threat Sandbox // Cyber Intelligence</h1>
-            <div class="subtitle">AUTOMATED PERIMETER & RECONNAISSANCE PLATFORM</div>
+            <h1>Threat Sandbox</h1>
+            <div class="subtitle">WEB ORIGIN INSPECTOR &amp; FILE ANALYSIS</div>
           </div>
         </div>
 
         <div class="hud-telemetry">
           <div class="telemetry-item">
-            <span class="telemetry-label">Security Grid</span>
+            <span class="telemetry-label">File analysis</span>
             <span class="telemetry-val badge-online">
-              <span class="pulse-dot"></span> DEFCON 4 ACTIVE
+              <span class="pulse-dot"></span> {{ 'STATIC ONLY' if static_only_analysis else 'AUTO' }}
             </span>
           </div>
           <div class="telemetry-item">
-            <span class="telemetry-label">AI Threat Classifier</span>
-            <span class="telemetry-val" style="color: var(--cyan);">ONLINE [EMBER2024 + RF]</span>
+            <span class="telemetry-label">Models loaded</span>
+            <span class="telemetry-val" style="color: var(--cyan);">{{ 'LightGBM + RF' if pe_model_loaded and behavior_model_loaded else 'LightGBM' if pe_model_loaded else 'RF' if behavior_model_loaded else 'None' }}</span>
           </div>
           <div class="telemetry-item">
-            <span class="telemetry-label">SOC Clock</span>
+            <span class="telemetry-label">UTC time</span>
             <span class="telemetry-val" id="socClock" style="color: #ffffff;">00:00:00 UTC</span>
           </div>
         </div>
 
         <div class="header-controls">
+          {% if vm_queue_enabled %}
+          <a href="/vm" class="https-padlock-badge" style="color:var(--cyan);text-decoration:none">Private VM queue &rarr;</a>
+          {% endif %}
           <div
             class="https-padlock-badge"
             id="httpsPadlockBadge"
-            title="{{ 'HTTPS Encryption Active' if is_https else 'Local HTTP Session (TLS active behind HTTPS proxy)' }}"
+            title="{{ 'HTTPS Encryption Active' if is_https else 'Local HTTP session' }}"
           >
             <span class="padlock-icon" id="padlockIcon">{{ '🔒' if is_https else '🔓' }}</span>
             <div class="padlock-info">
@@ -1466,37 +1389,54 @@
         </div>
       </header>
 
-      <!-- Navigation Tabs -->
-      <nav class="tabs-nav">
-        <button class="tab-btn active" data-tab="tab-url">
-          <span>🌐 URL Threat Inspector</span>
-          <span class="tab-badge">ORIGIN & PERMS</span>
-        </button>
-        <button class="tab-btn" data-tab="tab-file">
-          <span>{% if static_only_analysis %}⚡ Static File Analysis{% else %}⚡ Binary Detonation VM{% endif %}</span>
-          <span class="tab-badge">{% if static_only_analysis %}EMBER + RF{% else %}VIRTUALBOX + AI{% endif %}</span>
-        </button>
-        <button class="tab-btn" data-tab="tab-terminal">
-          <span>💻 Live SOC Console</span>
-          <span class="tab-badge" id="terminalCounter">STREAM</span>
-        </button>
+      <nav class="tabs-nav" aria-label="Review tools">
+        <button class="tab-btn active" data-tab="tab-url" aria-pressed="true"><span>01</span>Web origin</button>
+        <button class="tab-btn" data-tab="tab-file" aria-pressed="false"><span>02</span>File analysis</button>
+        <button class="tab-btn" data-tab="tab-terminal" aria-pressed="false"><span>03</span>Activity log</button>
       </nav>
+
+      {% macro brief(kind) %}
+      <section id="{{ kind }}Brief" class="review" aria-label="Review brief" aria-live="polite" hidden>
+        <header class="review-header">
+          <h3 data-field="caption">Review brief</h3>
+          <span class="review-ref" data-field="reference"></span>
+          {% if kind == 'url' %}
+          <button class="review-action" id="sampleSwitch" type="button">View a failed request</button>
+          {% endif %}
+          <button class="review-action" data-field="download" type="button" hidden>Download JSON</button>
+        </header>
+        <div class="review-grid">
+          <article><h4>Observed</h4><p data-field="observed"></p></article>
+          <article><h4>Inferred</h4><p data-field="inferred"></p></article>
+          <article><h4>Still unknown</h4><p data-field="unknown"></p></article>
+        </div>
+        <p class="review-hint" data-field="hint"></p>
+      </section>
+      {% endmacro %}
 
       <!-- TAB 1: URL THREAT INSPECTOR & DEEP RECONNAISSANCE -->
       <section class="tab-content active" id="tab-url">
         <!-- Input & Search Panel -->
         <div class="scanner-hero">
+          <svg class="origin-art" viewBox="0 0 270 140" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-opacity=".28">
+              <ellipse cx="139" cy="70" rx="116" ry="32" transform="rotate(-19 139 70)"/>
+              <ellipse cx="139" cy="70" rx="96" ry="34" transform="rotate(26 139 70)"/>
+              <circle cx="139" cy="70" r="61" stroke-dasharray="2 5"/>
+              <circle cx="139" cy="70" r="43"/>
+            </g>
+            <path d="M30 110 106 65l33 5 53 11 52-47" stroke="currentColor" stroke-width="1.5" fill="none"/>
+            <g fill="currentColor">
+              <circle cx="30" cy="110" r="4"/><circle cx="106" cy="65" r="3.5"/>
+              <circle cx="192" cy="81" r="4"/><circle cx="244" cy="34" r="4"/>
+            </g>
+            <circle cx="139" cy="70" r="20" fill="#18323a" stroke="#f3bf78"/>
+            <circle cx="139" cy="70" r="8" fill="#f3bf78"/>
+          </svg>
           <div class="scanner-title-area">
             <div>
-              <h2>
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="var(--cyan)">
-                  <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
-                </svg>
-                Deep Origin & Permissions Reconnaissance
-              </h2>
-              <p class="scanner-desc">
-                Deploy an isolated headless probe to dissect any target URL. Uncovers origin boundaries, browser permissions policy, cryptographic SSL/TLS certificates, security headers posture, DOM attack vectors, and visual viewport capture.
-              </p>
+              <h2>Inspect a web origin</h2>
+              <p class="scanner-desc">Review a page’s certificate, headers and forms alongside a Chromium screenshot. Only inspect addresses you have permission to test.</p>
             </div>
           </div>
 
@@ -1511,35 +1451,32 @@
                 type="text"
                 id="targetUrlInput"
                 class="cyber-input"
-                placeholder="Enter target URL (e.g., https://github.com, https://google.com, https://example.com)..."
+                aria-label="Web address" placeholder="https://example.com"
                 required
                 autocomplete="off"
               />
             </div>
             <button type="submit" id="scanBtn" class="btn-cyber-primary">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5-1.5.67-1.5 1.5.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z"/>
-              </svg>
-              Launch Deep Recon
+              Inspect URL
             </button>
           </form>
 
           <div class="quick-samples">
-            <span>QUICK TARGETS:</span>
-            <button type="button" class="sample-pill" data-url="https://github.com">github.com</button>
-            <button type="button" class="sample-pill" data-url="https://google.com">google.com</button>
-            <button type="button" class="sample-pill" data-url="https://cloudflare.com">cloudflare.com</button>
-            <button type="button" class="sample-pill" data-url="https://example.com">example.com</button>
-            <button type="button" class="sample-pill" data-url="http://httpbin.org">httpbin.org (Insecure HTTP)</button>
+            <span>Example addresses</span>
+            <button type="button" class="sample-pill" data-url="https://example.com">HTTPS</button>
+            <button type="button" class="sample-pill" data-url="http://example.com">HTTP</button>
           </div>
         </div>
+
+        <p id="urlNotice" class="analysis-notice" role="alert" hidden></p>
+        {{ brief('url') }}
 
         <!-- URL Intelligence Dossier Output -->
         <div class="dossier-container" id="dossierContainer">
           <!-- Hero Banner with Score and Actions -->
           <div class="dossier-hero">
             <div class="dossier-meta-title">
-              <span class="dossier-target-tag">TARGET RECONNAISSANCE DOSSIER</span>
+              <span class="dossier-target-tag">WEB ORIGIN REPORT</span>
               <div class="dossier-url-display" id="resTargetUrl">https://example.com</div>
               <div class="dossier-origin-pill">
                 <strong>ORIGIN:</strong> <span id="resPrimaryOrigin">https://example.com</span>
@@ -1569,7 +1506,7 @@
               <div class="bento-card-header">
                 <span class="bento-card-title">
                   <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
-                  Origin & Network Perimeter
+                  Origin and network
                 </span>
                 <span class="card-header-badge">NETWORK LAYER</span>
               </div>
@@ -1678,7 +1615,7 @@
               <div class="bento-card-header">
                 <span class="bento-card-title">
                   <svg viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
-                  Cyber Defense Security Headers Audit
+                  HTTP security headers
                 </span>
                 <span class="card-header-badge" id="headersScoreBadge">SCORE: 80/100</span>
               </div>
@@ -1692,19 +1629,20 @@
               <div class="bento-card-header">
                 <span class="bento-card-title">
                   <svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
-                  Isolated Sandbox Viewport
+                  Chromium viewport
                 </span>
-                <span class="card-header-badge">LIVE CAPTURE</span>
+                <span class="card-header-badge">1280 × 800</span>
               </div>
               
               <div class="screenshot-container">
                 <div class="screenshot-preview-box" id="screenshotPreviewBox" title="Click to expand isolated screenshot">
-                  <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" id="screenshotImg" class="screenshot-img" alt="Isolated Sandbox Capture" loading="lazy" decoding="async" />
+                  <img id="screenshotImg" class="screenshot-img" alt="Captured website preview" decoding="async" />
                   <div class="screenshot-overlay-badge">
                     🔍 EXPAND VIEW
                   </div>
                 </div>
 
+                <p id="previewNotice" class="analysis-notice" role="status" hidden></p>
                 <div class="telemetry-table" style="margin-top: 10px;">
                   <div class="telemetry-row">
                     <span class="telemetry-key">Page Title</span>
@@ -1742,13 +1680,20 @@
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="var(--cyan)">
                   <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
                 </svg>
-                {% if static_only_analysis %}Static File Analysis &amp; AI Classifier{% else %}VirtualBox Isolated Detonation Chamber{% endif %}
+                {% if static_only_analysis %}Inspect a file without running it{% else %}Analyze a file with VirtualBox or static checks{% endif %}
               </h2>
               <p class="scanner-desc">
                 {% if static_only_analysis %}
-                Upload suspicious artifacts for static analysis. PE binaries are classified with the EMBER2024 Win64 LightGBM model and Random Forest features. This cloud service does not execute files in a VirtualBox VM.
+                This server checks PE structure and command patterns. Files stay on this server.
+                {% if vm_queue_enabled %}
+                For an approved VirtualBox run, use the
+                <a href="/vm" style="color: var(--cyan)">private VM queue</a> before uploading here.
                 {% else %}
-                Upload executable payloads, batch files, or suspicious artifacts for analysis. When a Windows 10 VirtualBox sandbox is configured, files are also dynamically analyzed alongside the EMBER2024 Win64 LightGBM model.
+                The hosted dashboard cannot access VirtualBox on your PC. For VM analysis, run
+                <code>start_local.bat</code> on the Windows host and use its local dashboard.
+                {% endif %}
+                {% else %}
+                This mode can run the file in the configured Windows guest. If guest logs are unavailable, the report shows static findings. Use only an isolated lab VM.
                 {% endif %}
               </p>
             </div>
@@ -1759,35 +1704,38 @@
               <svg viewBox="0 0 24 24">
                 <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/>
               </svg>
-              <h3 style="margin-bottom: 6px;">DRAG & DROP PAYLOAD ARTIFACT HERE</h3>
-              <p style="color: var(--text-muted); font-size: 0.85rem;">Or click to browse from filesystem (.exe, .bat, .ps1, .txt, .dll)</p>
+              <h3 style="margin-bottom: 6px;">Drop one file here</h3>
+              <p style="color: var(--text-muted); font-size: 0.85rem;">Or click to browse. Keep the upload under 50 MiB.</p>
               <input type="file" id="binaryFileInput" accept=".exe,.dll,.bat,.ps1,.vbs,.js,.pdf,.zip,.doc,.docx,.xls,.xlsx,.txt" style="display: none;" />
             </div>
 
             <div class="file-meta-preview" id="fileMetaBox">
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <div>
-                  <strong id="stagedFileName">No payload staged</strong>
+                  <strong id="stagedFileName">No file selected</strong>
                   <div style="font-size: 0.75rem; color: var(--text-muted);" id="stagedFileSize">0 KB</div>
                 </div>
                 <button type="submit" id="detonateBtn" class="btn-cyber-primary">
-                  {% if static_only_analysis %}⚡ RUN STATIC ANALYSIS{% else %}⚡ DETONATE IN VIRTUALBOX{% endif %}
+                  {% if static_only_analysis %}⚡ RUN STATIC ANALYSIS{% else %}⚡ ANALYZE FILE{% endif %}
                 </button>
               </div>
             </div>
           </form>
 
-          <!-- AI Behavioral Classification Outcome & Detonation Dossier -->
+          {{ brief('file') }}
+          <p id="vmNotice" class="analysis-notice" role="status" hidden></p>
+
+          <!-- File report -->
           <div id="aiClassificationBox" style="display: none; margin-top: 28px; animation: slideUp 0.4s ease forwards;">
             
             <!-- Hero Dossier Header -->
             <div class="dossier-hero" style="margin-bottom: 20px;">
               <div class="dossier-meta-title">
-                <span class="dossier-target-tag">{% if static_only_analysis %}STATIC FILE ANALYSIS REPORT{% else %}DETONATED ARTIFACT BEHAVIORAL DOSSIER{% endif %}</span>
-                <h3 id="detonationArtifactName" class="dossier-url-display">Awaiting Staged Payload</h3>
+                <span class="dossier-target-tag">FILE ANALYSIS REPORT</span>
+                <h3 id="detonationArtifactName" class="dossier-url-display">Waiting for a file</h3>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; align-items: center;">
                   <span id="detonationOriginPill" class="dossier-origin-pill">
-                    <span class="pulse-dot"></span> {% if static_only_analysis %}STATIC ANALYSIS ONLY · FILE NOT EXECUTED{% else %}VIRTUALBOX GUEST TELEMETRY ACTIVE{% endif %}
+                    WAITING FOR RESULTS
                   </span>
                   <span id="detonationShaPill" class="value-pill copyable" title="Click to copy SHA256" style="font-size: 0.75rem; cursor: pointer;">
                     SHA256: <span id="aiSha256">-</span>
@@ -1808,7 +1756,7 @@
                   <div class="score-text-inner" id="detonationScoreText">0%</div>
                 </div>
                 <div class="risk-assessment-details">
-                  <span id="aiVerdictBadge" class="risk-level-badge risk-safe">BENIGN CLEAN</span>
+                  <span id="aiVerdictBadge" class="risk-level-badge risk-safe">PENDING</span>
                   <span class="risk-grade-label" id="aiConfidenceLabel">MODEL CONFIDENCE: 0.0%</span>
                   <span class="risk-grade-label" id="detonationTimestamp" style="color: var(--text-subtle);">TIME: -</span>
                 </div>
@@ -1853,7 +1801,7 @@
                     <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
                     <span>SYSTEM IMPACT & PERSISTENCE AUDIT</span>
                   </div>
-                  <span class="card-header-badge">{% if static_only_analysis %}NO RUNTIME DATA{% else %}HOST AUDIT{% endif %}</span>
+                  <span class="card-header-badge">GUEST DATA</span>
                 </div>
                 <div class="telemetry-table">
                   <div class="telemetry-row">
@@ -1869,8 +1817,8 @@
                     <span class="telemetry-value" id="auditNetworkBeacons">{% if static_only_analysis %}Not collected{% else %}0 connections{% endif %}</span>
                   </div>
                   <div class="telemetry-row">
-                    <span class="telemetry-key">Sandbox Containment Result</span>
-                    <span class="telemetry-value" style="color: var(--neon-green);">{% if static_only_analysis %}File not executed{% else %}CleanState Revert Ready{% endif %}</span>
+                    <span class="telemetry-key">Report source</span>
+                    <span class="telemetry-value" id="reportSource">Pending</span>
                   </div>
                 </div>
               </div>
@@ -1880,12 +1828,12 @@
                 <div class="bento-card-header">
                   <div class="bento-card-title">
                     <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg>
-                    <span>{% if static_only_analysis %}STATIC CLASSIFIER FEATURES{% else %}AI CLASSIFIER FEATURES & BEHAVIORAL TOKENS{% endif %}</span>
+                    <span>INDICATORS AND TOKENS</span>
                   </div>
                   <span class="card-header-badge" id="modelSourceBadge">EMBER2024 + TF-IDF</span>
                 </div>
                 <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 10px;">
-                  {% if static_only_analysis %}Static file indicators and PE structure analyzed by the available EMBER2024 LightGBM and Random Forest classifiers:{% else %}PE structural indicators and behavioral signature tokens classified by EMBER2024 LightGBM and Random Forest models:{% endif %}
+                  These terms come from the file or guest report. A term alone cannot establish intent.
                 </p>
                 <div id="mlTokenCloud" style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 140px; overflow-y: auto;">
                   <span class="sample-pill">awaiting tokens...</span>
@@ -1897,7 +1845,7 @@
                 <div class="bento-card-header">
                   <div class="bento-card-title">
                     <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-7 13h-2v-2h2v2zm0-4h-2V8h2v5z"/></svg>
-                    <span>{% if static_only_analysis %}STATIC ANALYSIS REPORT{% else %}FULL GUEST VM TELEMETRY REPORT (BEHAVIOR_LOG.TXT){% endif %}</span>
+                    <span>ANALYSIS LOG</span>
                   </div>
                   <div style="display: flex; gap: 8px;">
                     <a id="downloadReportLink" href="#" target="_blank" class="term-btn" style="text-decoration: none; display: none;">OPEN RAW REPORT</a>
@@ -1905,7 +1853,7 @@
                     <button type="button" class="term-btn" id="toggleDetonationLogBtn">COLLAPSE</button>
                   </div>
                 </div>
-                <pre id="rawDetonationLog" style="background: rgba(4, 6, 10, 0.9); border: 1px solid rgba(0, 242, 254, 0.15); border-radius: 8px; padding: 16px; font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-main); max-height: 320px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; margin: 0; line-height: 1.5;"></pre>
+                <pre id="rawDetonationLog" style="background: rgba(4, 6, 10, 0.9); border: 1px solid rgba(117, 229, 202, 0.15); border-radius: 8px; padding: 16px; font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-main); max-height: 320px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; margin: 0; line-height: 1.5;"></pre>
               </div>
 
             </div>
@@ -1919,7 +1867,7 @@
           <div class="terminal-bar">
             <div class="terminal-title">
               <span class="pulse-dot"></span>
-              <span>LIVE SOC TELEMETRY CONSOLE // STDOUT STREAM</span>
+              <span>SCAN ACTIVITY</span>
             </div>
             <div class="terminal-tools">
               <button type="button" class="term-btn" id="clearTermBtn">CLEAR</button>
@@ -1931,7 +1879,7 @@
             <div class="log-line">
               <span class="log-ts">[00:00:00]</span>
               <span class="log-tag log-info">[SYSTEM]</span>
-              <span class="log-info">Core reconnaissance engine initialized. WebSocket streaming connected.</span>
+              <span class="log-info">Dashboard ready. Scan activity will appear here.</span>
             </div>
           </div>
         </div>
@@ -1955,24 +1903,24 @@
           <div class="radar-core"></div>
         </div>
 
-        <div class="loading-cyber-title" id="loadingCyberTitle">EXECUTING CYBER RECONNAISSANCE</div>
+        <div class="loading-cyber-title" id="loadingCyberTitle">INSPECTING WEB ORIGIN</div>
         <div class="loading-target-url" id="loadingTargetUrl">https://example.com</div>
 
         <!-- Real-Time Reconnaissance Progress Indicator -->
         <div class="loading-progress-hud">
           <div class="progress-meta">
-            <span>PROBING SECURITY PERIMETER</span>
+            <span>URL INSPECTION</span>
             <span class="progress-timer" id="progressTimer">PROBING...</span>
           </div>
           <div class="cyber-progress-track">
-            <div class="cyber-progress-fill" id="loadingProgressFill"></div>
+            <div class="cyber-progress-fill" aria-hidden="true"></div>
           </div>
         </div>
 
-        <!-- Phased Tactical Scanning Logs -->
+        <!-- Latest server message for the active inspection -->
         <div class="loading-status-log">
           <span class="status-phase-text" id="statusPhaseText">
-            [ISOLATION] Initializing isolated Chromium sandbox container...
+            Waiting for the inspection report...
           </span>
         </div>
       </div>
@@ -1993,6 +1941,7 @@
 
     <!-- Socket.IO Client Library (Local Bundled) -->
     <script src="/static/js/socket.io.min.js"></script>
+    <script src="/static/js/review.js?v=2"></script>
     <script>
       // Sound Effects Synthesizer using Web Audio API
       let soundEnabled = true;
@@ -2068,15 +2017,36 @@
         if (soundEnabled) playCyberBeep(1000, 0.1);
       });
 
-      // Live SOC Clock
       function updateSocClock() {
-        const now = new Date();
-        document.getElementById('socClock').textContent = 
-          now.toTimeString().split(' ')[0] + ' UTC' + (now.getTimezoneOffset() <= 0 ? '+' : '-') + 
-          Math.abs(Math.floor(now.getTimezoneOffset() / 60));
+        document.getElementById('socClock').textContent = new Date().toISOString().slice(11, 19);
       }
       setInterval(updateSocClock, 1000);
       updateSocClock();
+
+      const urlBrief = document.getElementById('urlBrief');
+      const fileBrief = document.getElementById('fileBrief');
+      const sampleSwitch = document.getElementById('sampleSwitch');
+      let sampleFailed = false;
+
+      function previewBrief() {
+        const sample = {
+          origin_details: { hostname: 'example.test', http_status: sampleFailed ? 0 : 200, redirects_count: 1 },
+          ssl_certificate: { is_https: true, is_valid: !sampleFailed },
+          security_headers: {
+            score: 75,
+            audit: { HSTS: {status: 'PASS'}, CSP: {status: 'WARN'}, frame: {status: 'PASS'},
+                     type: {status: 'PASS'}, referrer: {status: 'PASS'}, permissions: {status: 'PASS'} }
+          },
+          visual_snapshot: { screenshot_url: !sampleFailed }
+        };
+        ReviewBrief.display(urlBrief, ReviewBrief.build('url', sample), true);
+        sampleSwitch.textContent = sampleFailed ? 'View a completed request' : 'View a failed request';
+      }
+      sampleSwitch.addEventListener('click', () => {
+        sampleFailed = !sampleFailed;
+        previewBrief();
+      });
+      previewBrief();
 
       // Tab Navigation
       const tabButtons = document.querySelectorAll('.tab-btn');
@@ -2084,9 +2054,11 @@
 
       tabButtons.forEach(btn => {
         btn.addEventListener('click', () => {
-          tabButtons.forEach(b => b.classList.remove('active'));
+          tabButtons.forEach(b => {
+            b.classList.toggle('active', b === btn);
+            b.setAttribute('aria-pressed', String(b === btn));
+          });
           tabContents.forEach(c => c.classList.remove('active'));
-          btn.classList.add('active');
           const target = document.getElementById(btn.dataset.tab);
           if (target) target.classList.add('active');
           playCyberBeep(600, 0.05);
@@ -2241,69 +2213,37 @@
         });
       }
 
-      // Listen for socket log emissions if socket is active
-      if (socket) {
-        socket.on('terminal_log', data => {
-          if (data) appendTerminalLog(data.message || data.msg, data.type || data.level, data.timestamp);
-        });
-        socket.on('log', data => {
-          if (data) appendTerminalLog(data.message || data.msg, data.type || data.level, data.timestamp);
-        });
-      }
-
-      // ==========================================
-      // REAL-TIME RECONNAISSANCE SCANNING HUD
-      // ==========================================
       const cyberOverlay = document.getElementById('cyberLoadingOverlay');
       const progressTimer = document.getElementById('progressTimer');
-      const progressFill = document.getElementById('loadingProgressFill');
       const statusPhaseText = document.getElementById('statusPhaseText');
       const loadingTargetUrl = document.getElementById('loadingTargetUrl');
+      let scanTimer;
 
-      let scanActive = false;
-      let scanAnimationTimer = null;
+      if (socket) {
+        socket.on('log', ({ message, level, timestamp }) => {
+          if (!message) return;
+          appendTerminalLog(message, level, timestamp);
+          if (cyberOverlay.classList.contains('active')) statusPhaseText.textContent = message;
+        });
+      }
 
       function showScanningHud(targetUrl) {
         loadingTargetUrl.textContent = targetUrl;
         cyberOverlay.classList.add('active');
-        progressFill.style.width = '20%';
-        progressTimer.textContent = 'PROBING...';
-        statusPhaseText.textContent = "[ISOLATION] Initializing isolated Chromium sandbox container...";
+        statusPhaseText.textContent = 'Waiting for the inspection report...';
+        progressTimer.textContent = '0 s';
+        const start = Date.now();
+        clearInterval(scanTimer);
+        scanTimer = setInterval(() => {
+          progressTimer.textContent = `${Math.floor((Date.now() - start) / 1000)} s`;
+        }, 1000);
         playCyberScanSweep();
-        scanActive = true;
-
-        // Animate tactical status progression without blocking
-        let step = 0;
-        const steps = [
-          { pct: 35, msg: "[NETWORK PROBE] Resolving DNS perimeter & establishing TLS session..." },
-          { pct: 60, msg: "[SECURITY AUDIT] Intercepting permissions policy, CSP headers & DOM attack surface..." },
-          { pct: 85, msg: "[DEEP SCAN] Analyzing DOM structure, credential vectors & rendering capture..." },
-        ];
-
-        scanAnimationTimer = setInterval(() => {
-          if (!scanActive || step >= steps.length) {
-            clearInterval(scanAnimationTimer);
-            return;
-          }
-          progressFill.style.width = `${steps[step].pct}%`;
-          statusPhaseText.textContent = steps[step].msg;
-          playCyberBeep(750 + step * 100, 0.04);
-          step++;
-        }, 600);
       }
 
       function hideScanningHud(onComplete) {
-        scanActive = false;
-        if (scanAnimationTimer) clearInterval(scanAnimationTimer);
-        progressFill.style.width = '100%';
-        progressTimer.textContent = 'COMPLETE';
-        statusPhaseText.textContent = "[DECIPHER] Telemetry compiled. Transitioning to security dossier...";
-        playSuccessChime();
-
-        setTimeout(() => {
-          cyberOverlay.classList.remove('active');
-          if (onComplete) onComplete();
-        }, 180);
+        clearInterval(scanTimer);
+        cyberOverlay.classList.remove('active');
+        if (onComplete) onComplete();
       }
 
       // Quick target sample pills
@@ -2322,21 +2262,31 @@
       const scanBtn = document.getElementById('scanBtn');
       const dossierContainer = document.getElementById('dossierContainer');
 
+      function showNotice(id, message) {
+        const notice = document.getElementById(id);
+        notice.textContent = message || '';
+        notice.hidden = !message;
+      }
+
       urlForm.addEventListener('submit', (e) => {
         e.preventDefault();
         let url = targetUrlInput.value.trim();
         if (!url) return;
 
         // Auto-prefix https:// if scheme is missing
-        if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        if (!url.includes('://')) {
           url = 'https://' + url;
           targetUrlInput.value = url;
         }
 
+        showNotice('urlNotice', '');
+        dossierContainer.classList.remove('visible');
+        urlBrief.hidden = true;
+        sampleSwitch.hidden = true;
         scanBtn.disabled = true;
         scanBtn.textContent = 'PROBING TARGET...';
 
-        appendTerminalLog(`Initiating deep reconnaissance scan for target: ${url}`, "info");
+        appendTerminalLog(`Inspecting URL ${url}`, "info");
         showScanningHud(url);
 
         const csrfToken = getCsrfToken();
@@ -2360,37 +2310,46 @@
             hideScanningHud(() => {
               renderDossierReport(data);
               scanBtn.disabled = false;
-              scanBtn.textContent = '⚡ LAUNCH DEEP RECON';
+              scanBtn.textContent = 'Inspect URL';
             });
           })
           .catch(err => {
             hideScanningHud();
+            showNotice('urlNotice', 'Could not retrieve the inspection. Check your connection to the dashboard and try again.');
             appendTerminalLog(`REST probe failed: ${err.message}`, "error");
             scanBtn.disabled = false;
-            scanBtn.textContent = '⚡ LAUNCH DEEP RECON';
+            scanBtn.textContent = 'Inspect URL';
           });
         }
       });
 
       // Handle URL result from server
       if (socket) {
+        socket.on('disconnect', () => {
+          if (!scanBtn.disabled) return;
+          hideScanningHud();
+          renderDossierReport({ status: 'error', message: 'The connection was interrupted. Please retry the inspection.' });
+        });
         socket.on('url_analysis_result', data => {
           hideScanningHud(() => {
             renderDossierReport(data);
             scanBtn.disabled = false;
-            scanBtn.textContent = '⚡ LAUNCH DEEP RECON';
+            scanBtn.textContent = 'Inspect URL';
           });
         });
       }
 
       function renderDossierReport(data) {
         if (!data || data.status === 'error') {
+          showNotice('urlNotice', data?.message || 'The inspection could not be completed.');
           appendTerminalLog(`URL inspection notice: ${data ? data.message : 'Unknown issue'}`, 'error');
           scanBtn.disabled = false;
-          scanBtn.textContent = '⚡ LAUNCH DEEP RECON';
+          scanBtn.textContent = 'Inspect URL';
           return;
         }
 
+        sampleSwitch.hidden = true;
+        ReviewBrief.display(urlBrief, ReviewBrief.build('url', data));
         dossierContainer.classList.add('visible');
 
         const orig = data.origin_details || {};
@@ -2446,7 +2405,11 @@
         
         const sslStatusEl = document.getElementById('sslStatus');
         const sslBadgeEl = document.getElementById('sslBadge');
-        if (!ssl.is_https) {
+        if (ssl.verification_method === 'proxy') {
+          sslBadgeEl.textContent = 'PROXY RESPONSE';
+          sslStatusEl.style.color = 'var(--warning)';
+          sslStatusEl.textContent = 'Direct origin TLS was not checked.';
+        } else if (!ssl.is_https) {
           sslBadgeEl.textContent = 'UNENCRYPTED';
           sslStatusEl.innerHTML = '<span style="color: var(--danger); display: flex; align-items: center; gap: 4px;">⚠️ UNENCRYPTED HTTP (NO TLS)</span>';
         } else if (ssl.is_valid) {
@@ -2532,14 +2495,20 @@
         // 6. Viewport Screenshot & DOM
         const screenshotImg = document.getElementById('screenshotImg');
         const lightboxImg = document.getElementById('lightboxImg');
-        const screenshotUrl = visual.screenshot_url || '/uploads/url_capture_latest.png';
-        
-        const fallbackSvg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='380' viewBox='0 0 600 380'><rect width='600' height='380' fill='%230c101a'/><text x='50%25' y='45%25' fill='%2300f2fe' font-family='monospace' font-size='16' text-anchor='middle'>[ISOLATED SANDBOX SNAPSHOT]</text><text x='50%25' y='55%25' fill='%238b9bb4' font-family='monospace' font-size='12' text-anchor='middle'>Visual buffer rendered safely in headless container</text></svg>";
-        screenshotImg.onerror = function() { this.onerror = null; this.src = fallbackSvg; };
-        lightboxImg.onerror = function() { this.onerror = null; this.src = fallbackSvg; };
-
-        screenshotImg.src = screenshotUrl + '?t=' + Date.now();
-        lightboxImg.src = screenshotUrl + '?t=' + Date.now();
+        const preview = document.getElementById('screenshotPreviewBox');
+        preview.hidden = !visual.screenshot_url;
+        showNotice('previewNotice', visual.message || (preview.hidden ? 'No screenshot is available for this page.' : ''));
+        screenshotImg.onerror = null;
+        lightboxImg.removeAttribute('src');
+        if (visual.screenshot_url) {
+          screenshotImg.onerror = () => {
+            preview.hidden = true;
+            showNotice('previewNotice', 'Could not retrieve the saved image. Run the inspection again.');
+          };
+          screenshotImg.src = visual.screenshot_url;
+        } else {
+          screenshotImg.removeAttribute('src');
+        }
 
         document.getElementById('domTitle').textContent = dom.title || 'Untitled';
         const pwds = dom.password_inputs || 0;
@@ -2561,7 +2530,7 @@
         document.getElementById('domLinks').textContent = `${fmtCount(extLinksCount, 'external link')} (${dom.total_links || 0} total)`;
 
         // Scroll to dossier smoothly
-        dossierContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        urlBrief.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
 
       // Copy Origin Button
@@ -2581,6 +2550,7 @@
       // Lightbox Controls
       const lightbox = document.getElementById('screenshotLightbox');
       document.getElementById('screenshotPreviewBox').addEventListener('click', () => {
+        document.getElementById('lightboxImg').src = document.getElementById('screenshotImg').src;
         lightbox.classList.add('active');
       });
       document.getElementById('closeLightboxBtn').addEventListener('click', () => {
@@ -2604,7 +2574,7 @@
       const aiConfidenceLabel = document.getElementById('aiConfidenceLabel');
       const aiSha256 = document.getElementById('aiSha256');
       const staticOnlyAnalysis = {{ static_only_analysis | tojson }};
-      const analyzeButtonLabel = {{ ('⚡ RUN STATIC ANALYSIS' if static_only_analysis else '⚡ DETONATE IN VIRTUALBOX') | tojson }};
+      const analyzeButtonLabel = {{ ('⚡ RUN STATIC ANALYSIS' if static_only_analysis else '⚡ ANALYZE FILE') | tojson }};
 
       let currentFile = null;
 
@@ -2667,6 +2637,9 @@
 
         detonateBtn.disabled = false;
         detonateBtn.textContent = analyzeButtonLabel;
+        ReviewBrief.display(fileBrief, ReviewBrief.build('file', data));
+        const vmNotice = data.vm_notice || data.vm_error;
+        showNotice('vmNotice', vmNotice ? 'VirtualBox - ' + vmNotice : '');
         aiBox.style.display = 'block';
 
         const cls = data.classification || {};
@@ -2674,28 +2647,26 @@
         const isMalicious = cls.prediction === 'MALICIOUS';
         const isUnknown = cls.prediction === 'UNKNOWN' || !cls.prediction;
 
-        // Analysis Mode Indicator
-        const originPill = document.getElementById('detonationOriginPill');
-        if (staticOnlyAnalysis) {
-          originPill.innerHTML = '<span class="pulse-dot" style="background: var(--cyan); box-shadow: 0 0 8px var(--cyan);"></span> STATIC ANALYSIS ONLY · FILE NOT EXECUTED';
-        } else if (data.analysis_mode === 'ember_pe_static') {
-          originPill.innerHTML = '<span class="pulse-dot" style="background: var(--cyan); box-shadow: 0 0 8px var(--cyan);"></span> EMBER2024 WIN64 LIGHTGBM PE CLASSIFIER (STATIC)';
-        } else if (data.analysis_mode === 'static_fallback') {
-          originPill.innerHTML = '<span class="pulse-dot" style="background: var(--warning); box-shadow: 0 0 8px var(--warning);"></span> STATIC HEURISTIC FALLBACK (VM UNAVAILABLE)';
-        } else {
-          originPill.innerHTML = '<span class="pulse-dot"></span> VIRTUALBOX GUEST TELEMETRY ACTIVE';
-        }
+        const hasGuestLog = data.analysis_mode === 'dynamic_vm';
+        const modeLabels = {
+          dynamic_vm: 'VirtualBox guest log',
+          ember_pe_static: 'Static PE analysis',
+          static_fallback: 'Static indicator scan'
+        };
+        const modeLabel = modeLabels[data.analysis_mode] || 'Analysis unavailable';
+        document.getElementById('detonationOriginPill').textContent = modeLabel.toUpperCase();
+        document.getElementById('reportSource').textContent = modeLabel;
 
         const modelBadge = document.getElementById('modelSourceBadge');
         if (modelBadge) {
-          modelBadge.textContent = cls.model_source ? cls.model_source.replace(/_/g, ' ') : 'EMBER2024 + TF-IDF';
+          modelBadge.textContent = cls.model_source ? cls.model_source.replace(/_/g, ' ') : 'Unavailable';
         }
 
         // 1. Artifact Meta
         document.getElementById('detonationArtifactName').textContent = data.filename || 'Unknown Payload';
         document.getElementById('detonationFileSizeText').textContent = data.size ? `${(data.size / 1024).toFixed(1)} KB` : '0 KB';
         const fullSha = data.sha256 || 'Unknown';
-        document.getElementById('aiSha256').textContent = fullSha.length > 20 ? fullSha.substring(0, 16) + '...' : fullSha;
+        aiSha256.textContent = fullSha.length > 20 ? fullSha.substring(0, 16) + '...' : fullSha;
         const shaPill = document.getElementById('detonationShaPill');
         shaPill.title = `Full SHA256: ${fullSha} (Click to copy)`;
         shaPill.onclick = () => {
@@ -2704,29 +2675,31 @@
         };
 
         // Timestamp
-        document.getElementById('detonationTimestamp').textContent = `${staticOnlyAnalysis ? 'ANALYSIS' : 'EXECUTION'}: ${data.timestamp || new Date().toLocaleTimeString()}`;
+        document.getElementById('detonationTimestamp').textContent = `${hasGuestLog ? 'GUEST REPORT' : 'ANALYSIS'}: ${data.timestamp || new Date().toLocaleTimeString()}`;
 
         // 2. Verdict & Confidence
         if (isMalicious) {
-          aiVerdictBadge.textContent = staticOnlyAnalysis ? 'MALICIOUS (STATIC)' : 'CRITICAL MALICIOUS';
+          aiVerdictBadge.textContent = hasGuestLog ? 'MALICIOUS' : 'MALICIOUS (STATIC)';
           aiVerdictBadge.className = 'risk-level-badge risk-danger';
         } else if (isUnknown) {
           aiVerdictBadge.textContent = 'UNCLASSIFIED';
           aiVerdictBadge.className = 'risk-level-badge risk-warning';
         } else {
-          aiVerdictBadge.textContent = staticOnlyAnalysis ? 'BENIGN (STATIC)' : 'BENIGN CLEAN';
+          aiVerdictBadge.textContent = cls.model_source === 'Static_Heuristic_Fallback' ? 'NO PATTERN MATCH' : 'BENIGN PREDICTION';
           aiVerdictBadge.className = 'risk-level-badge risk-safe';
         }
 
         const conf = cls.confidence != null ? cls.confidence : 0.0;
-        aiConfidenceLabel.textContent = `MODEL CONFIDENCE: ${conf.toFixed(1)}%`;
+        aiConfidenceLabel.textContent = isUnknown ? 'NO VERDICT'
+          : cls.model_source === 'Static_Heuristic_Fallback' ? 'RULE-BASED RESULT'
+          : `CLASSIFIER SCORE: ${conf.toFixed(1)}%`;
 
         // Threat Score Ring
-        const score = telem.threat_score != null ? telem.threat_score : (isMalicious ? Math.round(conf) : Math.max(5, Math.round(100 - conf)));
+        const score = telem.threat_score ?? 0;
         const circle = document.getElementById('detonationScoreCircle');
         const offset = 226 - (226 * Math.min(score, 100)) / 100;
         circle.style.strokeDashoffset = offset;
-        document.getElementById('detonationScoreText').textContent = `${score}%`;
+        document.getElementById('detonationScoreText').textContent = isUnknown ? 'N/A' : `${score}%`;
 
         if (score >= 40 || isMalicious) {
           circle.style.stroke = 'var(--danger)';
@@ -2752,8 +2725,8 @@
             techList.appendChild(item);
           });
         } else {
-          techList.innerHTML = `<div style="background: rgba(0, 255, 136, 0.08); border-left: 3px solid var(--neon-green); padding: 10px 14px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.8rem; color: var(--neon-green);">
-            ${staticOnlyAnalysis ? 'No configured static threat indicators matched. The file was not executed.' : 'Clean execution: No adversary evasion or destructive MITRE techniques observed during runtime.'}
+          techList.innerHTML = `<div style="background: rgba(164, 227, 160, 0.08); border-left: 3px solid var(--neon-green); padding: 10px 14px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.8rem; color: var(--neon-green);">
+            ${isUnknown ? 'No conclusion available.' : 'No mapped techniques appear in this report.'}
           </div>`;
         }
 
@@ -2762,7 +2735,7 @@
         const procBadge = document.getElementById('processesCountBadge');
         procList.innerHTML = '';
         const procs = telem.processes || [];
-        procBadge.textContent = staticOnlyAnalysis ? 'NOT COLLECTED' : `${procs.length} PROCESSES`;
+        procBadge.textContent = !hasGuestLog ? 'NOT COLLECTED' : `${procs.length} PROCESSES`;
 
         if (procs.length > 0) {
           procs.forEach(p => {
@@ -2772,13 +2745,13 @@
             procList.appendChild(item);
           });
         } else {
-          procList.innerHTML = `<div style="color: var(--text-muted); font-size: 0.82rem; font-style: italic; padding: 8px;">${staticOnlyAnalysis ? 'Runtime process data is not collected in static-only mode.' : 'Standard execution context; no unauthorized child processes spawned.'}</div>`;
+          procList.innerHTML = `<div style="color: var(--text-muted); font-size: 0.82rem; font-style: italic; padding: 8px;">${hasGuestLog ? 'No child processes appear in the guest log.' : 'This report has no guest process log.'}</div>`;
         }
 
         // 5. Card 3: System Impact
-        document.getElementById('auditDroppedFiles').textContent = staticOnlyAnalysis ? 'Not collected' : `${(telem.dropped_files || []).length} items ${(telem.dropped_files && telem.dropped_files.length > 0) ? '(' + telem.dropped_files.map(f => f.split(' ')[0]).slice(0, 2).join(', ') + ')' : ''}`;
-        document.getElementById('auditRegistryKeys').textContent = staticOnlyAnalysis ? 'Not collected' : `${(telem.registry_keys || []).length} keys ${(telem.registry_keys && telem.registry_keys.length > 0) ? '⚠️' : ''}`;
-        document.getElementById('auditNetworkBeacons').textContent = staticOnlyAnalysis ? 'Not collected' : `${(telem.network_beacons || []).length} sockets ${(telem.network_beacons && telem.network_beacons.length > 0) ? '⚠️' : ''}`;
+        document.getElementById('auditDroppedFiles').textContent = !hasGuestLog ? 'Not collected' : `${(telem.dropped_files || []).length} items ${(telem.dropped_files && telem.dropped_files.length > 0) ? '(' + telem.dropped_files.map(f => f.split(' ')[0]).slice(0, 2).join(', ') + ')' : ''}`;
+        document.getElementById('auditRegistryKeys').textContent = !hasGuestLog ? 'Not collected' : `${(telem.registry_keys || []).length} keys ${(telem.registry_keys && telem.registry_keys.length > 0) ? '⚠️' : ''}`;
+        document.getElementById('auditNetworkBeacons').textContent = !hasGuestLog ? 'Not collected' : `${(telem.network_beacons || []).length} sockets ${(telem.network_beacons && telem.network_beacons.length > 0) ? '⚠️' : ''}`;
 
         // 6. Card 4: ML Token Cloud
         const tokenCloud = document.getElementById('mlTokenCloud');
@@ -2802,7 +2775,7 @@
             tokenCloud.appendChild(pill);
           });
         } else {
-          tokenCloud.innerHTML = '<span class="sample-pill">clean_baseline</span>';
+          tokenCloud.innerHTML = 'No tokens available';
         }
 
         // 7. Card 5: Raw Telemetry Log Viewer & Download Link
@@ -2818,16 +2791,19 @@
         }
 
         playSuccessChime();
-        aiBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        (fileBrief.hidden ? aiBox : fileBrief).scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
 
       document.getElementById('fileUploadForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!currentFile) return;
 
+        aiBox.style.display = 'none';
+        fileBrief.hidden = true;
+        showNotice('vmNotice', '');
         detonateBtn.disabled = true;
-        detonateBtn.textContent = staticOnlyAnalysis ? 'ANALYZING STATIC FILE...' : 'EXECUTING IN SANDBOX...';
-        appendTerminalLog(`Initiating secure transfer of artifact: ${currentFile.name}...`, 'info');
+        detonateBtn.textContent = staticOnlyAnalysis ? 'ANALYZING STATIC FILE...' : 'ANALYZING FILE...';
+        appendTerminalLog(`Uploading file ${currentFile.name}...`, 'info');
 
         const csrfToken = getCsrfToken();
         const formData = new FormData();
@@ -2846,19 +2822,19 @@
           if (resp.ok) {
             appendTerminalLog(
               staticOnlyAnalysis
-                ? `Payload received for static analysis: ${res.filename}`
-                : `Payload deposited. Staged for VirtualBox execution: ${res.filename}`,
+                ? `File received for static analysis: ${res.filename}`
+                : `File queued for analysis: ${res.filename}`,
               'success'
             );
             appendTerminalLog(`SHA256: ${res.sha256}`, 'info');
             appendTerminalLog(
               staticOnlyAnalysis
-                ? 'Static analysis and AI classification in progress...'
-                : 'Awaiting guest telemetry and AI classification...',
+                ? 'Checking file structure and indicators...'
+                : 'Waiting for the analysis report...',
               'info'
             );
 
-            // Set up polling fallback in case WebSocket disconnects
+            // File results are available through the polling API.
             if (detonationPollTimer) clearInterval(detonationPollTimer);
             let pollAttempts = 0;
             detonationPollTimer = setInterval(async () => {
@@ -2906,18 +2882,6 @@
         }
       });
 
-      // Handle AI Classification Socket event
-      if (socket) {
-        socket.on('file_detonation_result', (data) => {
-          if (detonationPollTimer) {
-            clearInterval(detonationPollTimer);
-            detonationPollTimer = null;
-          }
-          detonateBtn.disabled = false;
-          detonateBtn.textContent = analyzeButtonLabel;
-          renderDetonationDossier(data);
-        });
-      }
     </script>
   </body>
 </html>

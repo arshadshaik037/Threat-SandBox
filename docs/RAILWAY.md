@@ -1,6 +1,10 @@
-# Railway Deployment Checklist
+# Railway deployment
 
-This project can run on Railway as a Docker service. URL scans run with the bundled Playwright Chromium browser. Railway does not provide the VirtualBox VM configured for local dynamic detonation, so uploaded files use the project's static classification/fallback path there.
+The [container](../Dockerfile) runs one Gunicorn worker with Playwright Chromium and the two file models. It has no connection to the local VirtualBox guest. Set file analysis to static mode.
+
+The existing Railway service was deployed through the CLI. For that workflow, check the linked project and environment with `railway status`, then use `railway up` from the repository root to deploy a release. A GitHub commit alone does not trigger a CLI deployment. For a new service connected to GitHub, follow the setup below.
+
+Keep public file analysis in static mode. The optional [private VM queue](VM_QUEUE.md) uses a separate HTTPS workflow with independent keys.
 
 ## Before creating the Railway service
 
@@ -22,9 +26,9 @@ Set these in the Railway service's Variables page:
 | `TRUST_PROXY` | `true` for Railway public-domain traffic, which arrives through Railway's edge proxy. |
 | `ALLOWED_ORIGINS` | Leave unset for same-origin Socket.IO connections. If using a separate frontend, set its exact `https://` origin. |
 
-Railway supplies `PORT`; the container listens on `0.0.0.0:$PORT`. Keep the service at one replica: rate limits, background work, and result polling use in-process state, and a Railway Volume is attached to one service instance. Railway documents that volume contents persist at the configured mount path and that volumes are mounted at runtime.
+Railway supplies `PORT`. The [entrypoint](../docker-entrypoint.sh) listens on `0.0.0.0:$PORT`. Keep one replica because rate limits, background work and result polling share process memory. The volume preserves uploads independently of that memory.
 
-`TRUST_PROXY=true` is for Railway's public edge, which Railway says replaces incoming `X-Forwarded-For` values on public-domain requests. If you add another proxy/CDN in front of Railway, re-check the forwarded-header chain before relying on IP-based limits.
+With `TRUST_PROXY=true`, the application accepts forwarded headers from any immediate peer. Use that setting only behind an edge that controls incoming forwarding headers and prevents direct access to the server. Check the proxy chain before relying on IP-based limits.
 
 ## First deployment checks
 
@@ -39,11 +43,11 @@ Railway supplies `PORT`; the container listens on `0.0.0.0:$PORT`. Keep the serv
 
 The app currently has no user accounts. CSRF protection is not sign-in: anyone who can open the public site can request a token and submit URL scans or file uploads. Current per-IP limits are 10 uploads/minute, 20 REST URL scans/minute, and 15 Socket.IO URL scans/minute. Before announcing a public service, add an edge challenge or authentication and consider stricter quotas and upload retention limits. Do not assume that setting a secret Flask key makes the analysis endpoints private.
 
-Cloud hosting does not include the local `Windows10Sandbox` VM, `CleanState` snapshot, or VirtualBox Guest Additions. The interface should report the static mode for those cases; do not advertise cloud uploads as dynamically detonated until a separate isolated VM service has been designed and connected.
+Check that the dashboard shows static mode. Review the storage policy for submitted files, including those that have no report. A restart clears the result cache while existing reports remain on the volume.
 
 ## Rollback
 
-If the first deploy fails, use Railway's deployment history to redeploy the previous successful version. Keep the Volume attached at `/data`; do not delete or detach it as a troubleshooting step unless you intend to remove stored reports.
+To roll back a failed update, redeploy the previous successful version from the deployment history. Keep the volume attached at `/data` to retain stored reports.
 
 ## Railway references
 
