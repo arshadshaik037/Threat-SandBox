@@ -10,8 +10,15 @@ echo ================================================================
 set "PYTHON=%CD%\.venv\Scripts\python.exe"
 set "CLOUDFLARED=%LOCALAPPDATA%\cloudflared.exe"
 set "PID_FILE=%CD%\.threat-sandbox-live-pids"
-rem This launcher exposes the dashboard through a public tunnel.
-set "THREAT_SANDBOX_VM_MODE=static"
+set "TRUST_PROXY=true"
+"%PYTHON%" -c "import sandbox_controller as sc; raise SystemExit(0 if sc.check_local_vm() is None else 1)" >nul 2>&1
+if errorlevel 1 (
+    set "THREAT_SANDBOX_VM_MODE=static"
+    echo [INFO] VirtualBox preflight not ready; starting live tunnel in static mode.
+) else (
+    set "THREAT_SANDBOX_VM_MODE=auto"
+    echo [INFO] VirtualBox preflight passed; starting live tunnel in auto ^(VM detonation^) mode.
+)
 
 if not exist "%PYTHON%" (
     echo [ERROR] Project Python environment not found: "%PYTHON%"

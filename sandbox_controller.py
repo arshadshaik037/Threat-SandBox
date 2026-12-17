@@ -45,8 +45,10 @@ def run_cmd(args, timeout=60) -> str:
             args, capture_output=True, text=True, check=True, timeout=timeout
         )
         return result.stdout.strip()
-    except subprocess.TimeoutExpired:
-        return "TIMEOUT: Command exceeded execution window."
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        receipt = re.search(r"^\[PROCESS-SPAWN\] [^\r\n]+ \(PID: \d+\)$", out, re.M)
+        return "TIMEOUT: Command exceeded execution window." + ("\n" + receipt.group() if receipt else "")
     except subprocess.CalledProcessError as exc:
         err = exc.stderr.strip() if exc.stderr else f"VBoxManage exited with code {exc.returncode}."
         if GUEST_PASS:
@@ -113,16 +115,26 @@ Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object {{ $_.RemoteAd
     $beforeNet["$($_.RemoteAddress):$($_.RemotePort)"] = $true
 }}
 
-# 2. Execute sample
-try {{
-    $proc = Start-Process -FilePath $target -PassThru -ErrorAction Stop
-    if (-not $proc) {{ exit 1 }}
-    $started = "[PROCESS-SPAWN] $sampleName (PID: $($proc.Id))"
-    Write-Output $started
-    $started | Add-Content -Path $logFile -Encoding Ascii
-}} catch {{
-    exit 1
+# 2. Execute sample (retry once if desktop session is still initializing)
+$proc = $null
+for ($attempt = 0; $attempt -lt 2; $attempt++) {{
+    try {{
+        $proc = Start-Process -FilePath $target -WorkingDirectory (Split-Path $target) -PassThru -ErrorAction Stop
+        if ($proc) {{ break }}
+    }} catch {{
+        if ($attempt -eq 0) {{
+            Start-Sleep -Seconds 3
+            continue
+        }}
+        "INFO: Start-Process failed: $($_.Exception.Message)" | Add-Content -Path $logFile -Encoding Ascii
+        exit 1
+    }}
 }}
+if (-not $proc) {{ exit 1 }}
+$started = "[PROCESS-SPAWN] $sampleName (PID: $($proc.Id))"
+Write-Output $started
+[Console]::Out.Flush()
+$started | Add-Content -Path $logFile -Encoding Ascii
 
 # 3. Monitor new processes for 15 seconds
 $spawned = New-Object System.Collections.Generic.List[string]
@@ -299,8 +311,19 @@ def _merge_guest_logs(agent_log: str, ps_log: str) -> str:
 def _is_guest_not_ready(output: str) -> bool:
     """Return True if VBoxManage output indicates Guest Additions are still booting."""
     lower = (output or "").lower()
-    return not _guest_login_failed(output) and any(
-        token in lower for token in ("not ready", "not installed", "vbox_e_iprt_error", "guestsessionwrap")
+    return not _guest_login_failed(output) and (
+        lower.startswith("timeout:")
+        or any(
+            token in lower
+            for token in (
+                "not ready",
+                "not installed",
+                "vbox_e_iprt_error",
+                "guestsessionwrap",
+                "verr_timeout",
+                "not started",
+            )
+        )
     )
 
 
@@ -411,6 +434,7 @@ def detonate_file(host_file_path: str, emit_log=None, emit_phase=None) -> dict:
             log("[*] Checking guest shutdown and restoring the clean snapshot...", "info")
             if _vm_info().get("vmstate") != "poweroff":
                 run_cmd([VBOXMANAGE_CMD, "controlvm", VM_NAME, "poweroff"], timeout=30)
+                time.sleep(2)
             restored = (
                 _vm_info().get("vmstate") == "poweroff"
                 and not _failed(run_cmd(restore, timeout=60))
@@ -504,7 +528,7 @@ def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
             "-EncodedCommand",
             encoded_cmd,
         ],
-        timeout=60,
+        timeout=75,
     )
 
     # Retrieve the process monitor first in case the guest is shutting down.

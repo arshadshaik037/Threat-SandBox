@@ -5,7 +5,7 @@ Threat Sandbox is a Flask + Socket.IO security review dashboard for inspecting s
 1. **Web Origin Inspector** — opens an authorized public HTTPS/HTTP URL in a fresh headless Chromium context, validates every DNS/IP hop against SSRF, inspects TLS certificates, grades six HTTP security headers, inventories forms/scripts/permissions, and captures a 1280 × 800 viewport screenshot.
 2. **File Analyzer & Behavioral Classifier** — computes SHA-256 digests, runs a Random Forest behavioral classifier (`malware_model.pkl`) on VirtualBox `behaviour_log.txt` telemetry, and summarizes findings in plain English. File analysis completes only when VirtualBox `behaviour_log.txt` telemetry is collected and classified by the Random Forest model.
 3. **VirtualBox Detonation & Before/After System Scan** — detonates Windows executables inside an isolated `Windows10Sandbox` VirtualBox guest (`CleanState` snapshot). The guest agent scans processes, user/temp files, Run registry keys, and TCP connections **before** and **after** executing the file, writes `behaviour_log.txt`, restores the clean snapshot, and reports `system_impact` (what the file does to the system if run).
-   > **Documentation:** [Project Report](docs/PROJECT_REPORT.md) · [Railway Setup](docs/RAILWAY.md) · [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt) · [Private VM Queue](docs/VM_QUEUE.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
+   > **Documentation:** [Project Report](docs/PROJECT_REPORT.md) · [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt) · [Private VM Queue](docs/VM_QUEUE.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
 
 ---
 
@@ -86,9 +86,9 @@ Copy `.env.example` to `.env` for persistent local settings (never commit `.env`
 4. `sandbox_controller.py` restores `CleanState`, boots the VM headless, waits for Guest Additions, copies the sample with retry handling, executes the 60s guest monitor script, collects behavioral logs (`behaviour_log.txt` merged with any resident guest `agent.py` `behavior_log.txt`), and verifies snapshot rollback. If the guest powers off or crashes during execution (`guest_disrupted`, including mid-shutdown transitions where `copyfrom` fails), it records `T1529` shutdown/disruption telemetry so the Random Forest classifier classifies the sample instead of returning `UNKNOWN`.
 5. For deeper guest telemetry (process command lines, recursive user/temp/Startup file drops, `Run`/`RunOnce`/`Winlogon` registry persistence, scheduled tasks, and DNS cache lookups), deploy `agent.py` from [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt) inside the guest before taking `CleanState`.
 
-### Hosted / Railway
+### Cloudflare Quick Tunnel (`start_live.bat`)
 
-- The private VM queue (`/vm`) has been removed from the web dashboard. Hosted deployments without VirtualBox cannot complete file analysis.
+- Run `.\start_live.bat` to expose the dashboard over HTTPS via `%LOCALAPPDATA%\cloudflared.exe` on port `5000` (with `TRUST_PROXY=true`). When VirtualBox preflight passes, `start_live.bat` runs in `auto` mode (supporting live VM detonation); otherwise it falls back to `static` mode. Run `.\stop_live.bat` to stop both the backend and tunnel.
 
 ---
 
@@ -129,6 +129,5 @@ Run the Python test suite:
 
 - **Storage:** `uploads/` is created on demand. Submitted files, reports, and screenshots remain on disk until removed. Results and rate limits live in process memory (keep 1 worker / 1 replica).
 - **Access Control:** There is no user account system. Anyone with dashboard access can submit scans, and anyone with a report/screenshot URL can read that artifact. Restrict access before sharing.
-- **Railway:** Built via `Dockerfile` and `railway.json` with `/healthz` healthcheck (see [Railway Setup](docs/RAILWAY.md)).
-- **Windows Quick Tunnel:** `start_live.bat` / `stop_live.bat` launch static mode with `%LOCALAPPDATA%\cloudflared.exe` on port 5000.
+- **Cloudflare Quick Tunnel:** `start_live.bat` / `stop_live.bat` launch the dashboard with `%LOCALAPPDATA%\cloudflared.exe` on port `5000` (`auto` mode when VirtualBox preflight passes, `static` otherwise).
   Use this project for authorized defensive security reviews only.
