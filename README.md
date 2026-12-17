@@ -103,7 +103,8 @@ Copy `.env.example` to `.env` for persistent local settings (never commit `.env`
 | `vm_queue.py`, `vm_worker.py`, `vm_keys.py` | Private VM job queue, local operator approval worker, and key management                               |
 | `templates/` & `static/`                    | Dashboard UI (`index.html`, `vm.html`, `review.js`, `vm.js`, `vm.css`)                                 |
 | `tests/`                                    | Unit, queue, browser preview, and JS privacy tests                                                     |
-| `docs/`                                     | Detailed architecture, Railway, VirtualBox, and VM queue documentation                                 |
+| `docs/`                                     | Detailed architecture, VirtualBox setup, and VM queue documentation                                    |
+| `start_local.bat`, `start_live.bat`, `stop_live.bat` | Windows launchers for local lab mode (`127.0.0.1:5050`) and Cloudflare Quick Tunnel (`5000`) |
 
 ---
 

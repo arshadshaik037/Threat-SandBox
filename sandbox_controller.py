@@ -337,7 +337,7 @@ def _guest_login_failed(output: str) -> bool:
 
 def _wait_for_guest_ready(
     vm_name: str,
-    timeout_sec: int = 90,
+    timeout_sec: int = 150,
     poll_interval: int = 4,
 ) -> tuple[bool, str]:
     """Poll VirtualBox Guest Additions until the guest execution service accepts commands."""
@@ -494,11 +494,11 @@ def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
             *credentials,
             os.path.abspath(host_file_path),
             guest_target_path,
-        ])
+        ], timeout=120)
         if not _failed(copy_res):
             break
         if attempt < 2:
-            time.sleep(3)
+            time.sleep(5)
             continue
         break
     if _failed(copy_res):
@@ -559,8 +559,8 @@ def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
         re.MULTILINE,
     )
     state = _vm_info().get("vmstate")
-    if not ps_text and state == "running":
-        for _ in range(5):
+    if not ps_text and state == "running" and _failed(run_res):
+        for _ in range(18):
             time.sleep(2)
             state = _vm_info().get("vmstate")
             if state != "running":
