@@ -83,7 +83,8 @@ Copy `.env.example` to `.env` for persistent local settings (never commit `.env`
 1. Configure `Windows10Sandbox` with Guest Additions and a `CleanState` snapshot (see [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt)).
 2. Set `THREAT_SANDBOX_VM_MODE=auto` and `VBOX_GUEST_PASS` in `.env`.
 3. Run `.\start_local.bat --check` for a read-only preflight check, or `.\start_local.bat` to launch the local dashboard on `http://127.0.0.1:5050`.
-4. `sandbox_controller.py` restores `CleanState`, boots the VM headless, waits for Guest Additions, copies the sample with retry handling, executes the guest monitor script, collects behavioral logs, and verifies snapshot rollback. If the guest powers off or crashes during execution (`guest_disrupted`), it records `T1529` shutdown/disruption telemetry so the Random Forest classifier classifies the sample instead of returning `UNKNOWN`.
+4. `sandbox_controller.py` restores `CleanState`, boots the VM headless, waits for Guest Additions, copies the sample with retry handling, executes the 60s guest monitor script, collects behavioral logs (`behaviour_log.txt` merged with any resident guest `agent.py` `behavior_log.txt`), and verifies snapshot rollback. If the guest powers off or crashes during execution (`guest_disrupted`, including mid-shutdown transitions where `copyfrom` fails), it records `T1529` shutdown/disruption telemetry so the Random Forest classifier classifies the sample instead of returning `UNKNOWN`.
+5. For deeper guest telemetry (process command lines, recursive user/temp/Startup file drops, `Run`/`RunOnce`/`Winlogon` registry persistence, scheduled tasks, and DNS cache lookups), deploy `agent.py` from [VirtualBox Setup](docs/VIRTUALBOX_SETUP_GUIDE.txt) inside the guest before taking `CleanState`.
 
 ### Hosted / Railway
 

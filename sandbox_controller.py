@@ -504,7 +504,7 @@ def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
             "-EncodedCommand",
             encoded_cmd,
         ],
-        timeout=35,
+        timeout=60,
     )
 
     # Retrieve the process monitor first in case the guest is shutting down.
@@ -535,6 +535,12 @@ def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
         re.MULTILINE,
     )
     state = _vm_info().get("vmstate")
+    if not ps_text and state == "running":
+        for _ in range(5):
+            time.sleep(2)
+            state = _vm_info().get("vmstate")
+            if state != "running":
+                break
     interrupted = state in {"poweroff", "aborted", "stuck"}
     if not receipt:
         if interrupted:
@@ -553,7 +559,14 @@ def _collect_guest_report(host_file_path, log, skipped, emit_phase=None):
             }
         return skipped("The guest did not confirm process launch. Runtime behavior is unknown.")
     if not ps_text or receipt.group() not in ps_text:
-        ps_text = receipt.group() + "\nINFO: Full monitor log unavailable.\n"
+        if interrupted:
+            ps_text = (
+                f"{receipt.group()}\n"
+                "[SECURITY-ALERT] T1529 - System Shutdown/Reboot (guest powered off or crashed during execution)\n"
+                "[BEHAVIORAL-SUMMARY-TOKENS] shutdown.exe /s /f system_shutdown guest_disrupted\n"
+            )
+        else:
+            ps_text = receipt.group() + "\nINFO: Full monitor log unavailable.\n"
     combined = _merge_guest_logs(agent_text, ps_text)
     if interrupted:
         combined += "INFO: Guest stopped during monitoring. Cause unconfirmed.\n"
